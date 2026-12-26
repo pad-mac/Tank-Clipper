@@ -7,6 +7,15 @@ final class TankUITests: XCTestCase {
     private func shot(_ name: String) { let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
     private func wait(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 
+    /// Asks the server itself. A picker that closes proves nothing.
+    private func ask(_ path: String, _ token: String? = nil, _ body: [String: String]? = nil) -> [String: Any] {
+        let base = env["TANK_SERVER"] ?? ""; var r = URLRequest(url: URL(string: base + path)!), out: [String: Any] = [:]; r.timeoutInterval = 20; r.setValue(base, forHTTPHeaderField: "Origin")
+        if let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body { r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type"); r.httpBody = try? JSONEncoder().encode(body) }
+        let done = expectation(description: path); URLSession.shared.dataTask(with: r) { d, _, e in if let d { out = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:] } else { print("SERVER", path, e.map { "\($0)" } ?? "") }; done.fulfill() }.resume(); wait(for: [done], timeout: 25); return out
+    }
+    private func total() -> Int { let t = ask("/api/login", nil, ["password": "correct horse"])["token"] as? String; return ask("/api/home", t)["total"] as? Int ?? -1 }
+
     func test1SignIn() {
         let app = XCUIApplication(); app.launch()
         let host = app.textFields["Server address"].firstMatch; XCTAssertTrue(host.waitForExistence(timeout: 60), "The sign-in did not appear"); shot("1-sign-in")
@@ -39,12 +48,12 @@ final class TankUITests: XCTestCase {
             if more.exists { more.coordinate(withNormalizedOffset: middle).tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.925, dy: 0.935)).tap() }; wait(2); shot("\(name)0-more")
         }
         guard button.waitForExistence(timeout: 6) else { labels(app); XCTFail("No share button"); return }; button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); wait(4); shot("\(name)1-share-sheet")
-        let tank = app.cells["Tank"].firstMatch
+        let before = total(); XCTAssertGreaterThan(before, 0, "The server does not answer"); let tank = app.cells["Tank"].firstMatch
         if !tank.waitForExistence(timeout: 8) { labels(app); print("CELLS", app.cells.allElementsBoundByIndex.prefix(40).map(\.label)); XCTFail("Tank is not in the share menu"); return }
         tank.tap(); wait(8); shot("\(name)2-picker")
         for host in [app, XCUIApplication(bundleIdentifier: "app.tank.clipper.share")] {
             let save = host.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save to'")).firstMatch
-            if save.waitForExistence(timeout: 6) { save.tap(); wait(4); shot("\(name)3-after"); XCTAssertFalse(save.exists, "The picker did not close"); return }
+            if save.waitForExistence(timeout: 6) { save.tap(); wait(4); shot("\(name)3-after"); var now = before; for _ in 0..<8 where now <= before { wait(3); now = total() }; shot("\(name)4-later"); XCTAssertEqual(now, before + 1, "Nothing arrived on the server"); XCTAssertFalse(host.buttons["Saving"].firstMatch.exists, "The picker did not close"); return }
         }
         labels(app); XCTFail("The picker did not appear")
     }

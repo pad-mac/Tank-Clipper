@@ -22,7 +22,7 @@ const named = (v: unknown) => { const n = String(v ?? '').trim().replace(/\s+/g,
 const PREFS: Record<string, (v: any) => boolean> = { tone: (v) => ['dark', 'light', 'system'].includes(v), font: (v) => ['selectric', 'source', 'own'].includes(v), size: (v) => typeof v === 'number' && v >= 80 && v <= 120, fontName: (v) => typeof v === 'string' && v.length < 120 };
 
 export async function build() {
-  const app = Fastify({ trustProxy: true, bodyLimit: 8_000_000, logger: process.env.NODE_ENV === 'test' ? false : { level: 'warn' } });
+  const app = Fastify({ trustProxy: true, bodyLimit: 8_000_000, logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.TANK_LOG || 'warn' } });
   await app.register(fastifyMultipart, { limits: { fileSize: 1_000_000_000, files: 60 } });
   app.addHook('onSend', async (q, r) => {
     r.header('x-content-type-options', 'nosniff'); r.header('referrer-policy', 'no-referrer'); r.header('x-frame-options', 'DENY');
