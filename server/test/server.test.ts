@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -8,21 +8,24 @@ import sharp from 'sharp';
 
 const pic = (c: string) => sharp({ create: { width: 60, height: 80, channels: 3, background: c } }).jpeg().toBuffer();
 const COLORS = ['#a02020', '#20a020', '#2020a0', '#a0a020', '#303030'];
-let origin = '', hits: string[] = [];
+let origin = '', hits: string[] = [], names = new Set<string>(), closed = true;
 const T0 = Math.floor(Date.now() / 1000) - 86400;
 const status = (id: string, text: string, o: any = {}) => ({ type: 'status', id, url: `https://x.com/${o.by ?? 'ada'}/status/${id}`, text, author: { name: o.name ?? 'Ada Example', screen_name: o.by ?? 'ada' }, likes: o.likes ?? 1, reposts: 2, created_timestamp: T0 + Number(id) % 1000, media: o.media ? { all: o.media } : {}, ...(o.to && { replying_to: { screen_name: 'ada', status: o.to } }) });
 const long = Array.from({ length: 57 }, (_, i) => status(String(5000 + i), `Part ${i + 1}`));
 const fake = createServer(async (q, r) => {
-  const u = new URL(q.url!, origin), send = (o: unknown, c = 200) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); }; hits.push(u.pathname);
+  const u = new URL(q.url!, origin), send = (o: unknown, c = 200) => { r.writeHead(c, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); }; hits.push(u.pathname); names.add(q.headers['user-agent'] ?? '');
   const photo = (i: number) => ({ type: 'photo', url: `${origin}/pic/${i}.jpg`, width: 60, height: 80 });
   if (u.pathname.startsWith('/pic/')) { r.writeHead(200, { 'content-type': 'image/jpeg' }); return r.end(await pic(COLORS[parseInt(u.pathname.slice(5)) % 5])); }
   if (u.pathname.startsWith('/vid')) { r.writeHead(200, { 'content-type': 'video/mp4' }); return r.end(Buffer.alloc(5000, 7)); }
   if (u.pathname === '/fx/thread/100') return send({ code: 200, thread: [status('100', 'Reading list on machines\nFour covers', { media: [0, 1, 2, 3].map(photo), likes: 560 })] });
   if (u.pathname === '/fx/thread/300') return send({ code: 200, thread: [status('300', 'A film', { media: [{ type: 'video', url: `${origin}/vid.mp4`, thumbnail_url: `${origin}/pic/4.jpg`, width: 60, height: 80, formats: [{ container: 'mp4', bitrate: 9e6, url: `${origin}/vid-big.mp4` }, { container: 'mp4', bitrate: 2e6, url: `${origin}/vid.mp4` }] }] })] });
   const m = u.pathname.match(/^\/fx\/thread\/(50\d\d)$/); if (m) { const i = Number(m[1]) - 5000; return send({ code: 200, thread: long.slice(i, i + 31) }); }
-  if (u.pathname === '/fx/conversation/100') { const p2 = u.searchParams.get('cursor'); return send({ code: 200, replies: p2 ? Array.from({ length: 10 }, (_, i) => status(String(250 + i), `late ${i}`, { by: 'l' + i, name: 'Late', likes: 1000 + i, to: '100' })) : [...Array.from({ length: 30 }, (_, i) => status(String(200 + i), `reply ${i}`, { by: 'b' + i, name: 'Bo ' + i, likes: i, to: '100' })), status('290', 'the author answers', { to: '259' }), status('291', 'stray author reply', { to: '200' })], cursor: p2 ? null : { bottom: 'next' } }); }
+  if (u.pathname === '/fx/conversation/100') { const p2 = u.searchParams.get('cursor'); return send({ code: 200, replies: p2 ? Array.from({ length: 10 }, (_, i) => status(String(250 + i), `late ${i}`, { by: 'l' + i, name: 'Late', likes: 1000 + i, to: '100' })) : [...Array.from({ length: 30 }, (_, i) => status(String(200 + i), `reply ${i}`, { by: 'b' + i, name: 'Bo ' + i, likes: i, to: '100', ...(i === 28 && { media: [photo(3)] }), ...(i === 29 && { media: [{ type: 'video', url: `${origin}/vid.mp4`, thumbnail_url: `${origin}/pic/4.jpg`, width: 60, height: 80 }] }) })), status('290', 'the author answers', { to: '259' }), status('291', 'stray author reply', { to: '200' })], cursor: p2 ? null : { bottom: 'next' } }); }
   if (u.pathname.startsWith('/fx/conversation/')) return send({ code: 200, replies: [] });
   if (u.pathname === '/page') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end(`<title>x</title><meta property="og:title" content="A quiet page &amp; more"><meta property="og:description" content="About glass"><meta property="og:image" content="/pic/2.jpg"><article><img src="/pic/3.jpg" width="900"></article>`); }
+  if (u.pathname === '/cover.png') { r.writeHead(200, { 'content-type': 'image/png' }); return r.end(readFileSync(join(import.meta.dirname, 'cover.png'))); }
+  if (u.pathname === '/album/music-has-the-right-to-children') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end(closed ? '<html><head><title>Client Challenge</title></head><body>JavaScript is disabled in your browser.</body></html>' : '<title>Music</title><meta property="og:title" content="MUSIC HAS THE RIGHT TO CHILDREN"><meta property="og:description" content="17 track album"><meta property="og:image" content="/pic/1.jpg">'); }
+  if (u.pathname === '/shut') { r.writeHead(403, { 'content-type': 'text/html' }); return r.end('<title>Just a moment...</title>'); }
   if (q.headers.authorization !== 'Bearer rd') return send({}, 401);
   if (u.pathname === '/rd/collections') return send({ items: [{ _id: 7, title: 'Perfumes', count: 51 }, { _id: 8, title: 'Typefaces', count: 2 }] });
   if (u.pathname === '/rd/collections/childrens') return send({ items: [] });
@@ -33,12 +36,12 @@ const fake = createServer(async (q, r) => {
 });
 await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r)); origin = `http://127.0.0.1:${(fake.address() as any).port}`;
 Object.assign(process.env, { NODE_ENV: 'test', TANK_DATA: mkdtempSync(join(tmpdir(), 'tank-')), TANK_WEB: '/nonexistent', TANK_FX: origin + '/fx', TANK_RAINDROP: origin + '/rd', TANK_ALLOW_LOCAL: '1', TANK_SETUP_CODE: 'abcd-efgh' });
-const { build } = await import('../src/app.ts'), { idle, startJobs, stopJobs } = await import('../src/jobs.ts'), D = await import('../src/db.ts'), I = await import('../src/items.ts'), C = await import('../src/config.ts');
+const { build } = await import('../src/app.ts'), { idle, startJobs, stopJobs } = await import('../src/jobs.ts'), D = await import('../src/db.ts'), I = await import('../src/items.ts'), C = await import('../src/config.ts'), { calm } = await import('../src/words.ts'), { sleep } = await import('../src/ocr.ts');
 /* Lookups on the public web are not part of these tests. */
 const app = await build(); let token = '', cats: Record<string, string> = {};
 const call = async (method: string, url: string, payload?: unknown, headers: Record<string, string> = {}) => { const r = await app.inject({ method: method as any, url, headers: { ...(token && { authorization: `Bearer ${token}` }), ...headers }, ...(payload !== undefined && { payload: payload as any }) }); return { code: r.statusCode, h: r.headers, raw: r.rawPayload, get json() { return r.json() as any; } }; };
 before(() => startJobs());
-after(async () => { await stopJobs(); await app.close(); fake.close(); });
+after(async () => { await sleep(); await stopJobs(); await app.close(); fake.close(); });
 
 test('a fresh server needs the setup code', async () => {
   assert.equal((await call('GET', '/api/home')).code, 401);
@@ -63,7 +66,8 @@ test('a post is previewed with its top comments and the author replies', async (
   assert.equal(d.shots.length, 4); assert.equal(d.author, 'Ada Example'); assert.equal(d.title, 'Reading list on machines'); assert.equal(d.category, cats.Posts); assert.equal(d.comments, 21);
   current = (await call('GET', '/api/home')).json.currents[0].id;
   const s = (await call('POST', '/api/items', { draft: d.id, images: [0, 2], category: cats.Posts, currents: [current], priority: 0 })).json; assert.equal(s.raised, false); post = s.id; await idle();
-  const i = (await call('GET', `/api/items/${post}`)).json; assert.equal(i.media.length, 2); assert.ok(i.media.every((m: any) => m.ready && m.palette.length === 7)); assert.deepEqual(i.data.posts[0].media, i.media.map((m: any) => m.id));
+  const i = (await call('GET', `/api/items/${post}`)).json; const own = i.media.filter((m: any) => !m.part); assert.equal(own.length, 2); assert.ok(i.media.every((m: any) => m.ready && m.palette.length === 7)); assert.deepEqual(i.data.posts[0].media, own.map((m: any) => m.id));
+  const said = i.data.comments.filter((c: any) => c.media), under = i.media.filter((m: any) => m.part === 'comment'); assert.deepEqual(said.map((c: any) => c.text), ['reply 29', 'reply 28']); assert.deepEqual(said.flatMap((c: any) => c.media), under.map((m: any) => m.id)); assert.ok(under.every((m: any) => m.kind === 'image')); assert.equal(i.pics, 2);
   assert.equal(i.data.comments[0].likes, 1009); assert.equal(i.data.comments[1].text, 'the author answers'); assert.equal(i.data.comments[1].reply, '259'); assert.ok(!i.data.comments.some((c: any) => c.text.startsWith('stray')));
   const m = await call('GET', `/media/${i.media[0].id}?s=s`); assert.equal(m.h['content-type'], 'image/webp'); const part = await call('GET', `/media/${i.media[0].id}?s=o`, undefined, { range: 'bytes=0-9' }); assert.equal(part.code, 206); assert.equal(part.raw.length, 10);
 });
@@ -80,7 +84,38 @@ test('covers become books and the post moves to Posts', async () => {
   D.run('DELETE FROM items WHERE id = ?', post); const d = (await call('POST', '/api/preview', { url: 'https://x.com/ada/status/100' })).json;
   const s = (await call('POST', '/api/items', { draft: d.id, category: cats.Books, currents: [current], split: true })).json; await idle();
   const i = (await call('GET', `/api/items/${s.id}`)).json; assert.equal(i.category, cats.Posts); assert.equal(i.linked.length, 4); assert.ok(i.linked.every((b: any) => b.kind === 'book' && b.category === cats.Books && b.media.length === 1 && b.currents[0] === current));
-  assert.equal((await call('GET', `/api/items/${i.linked[0].id}`)).json.linked[0].id, s.id); post = s.id; assert.equal(D.get('SELECT count(DISTINCT hash) c FROM media WHERE hash IS NOT NULL')!.c, 4);
+  assert.equal((await call('GET', `/api/items/${i.linked[0].id}`)).json.linked[0].id, s.id); post = s.id; assert.equal(D.get('SELECT count(DISTINCT hash) c FROM media WHERE hash IS NOT NULL')!.c, 5);
+});
+test('reading a post again keeps its place, its words and its pictures', async () => {
+  await call('PATCH', `/api/items/${post}`, { note: 'mine', priority: 2 }); const a = (await call('GET', `/api/items/${post}`)).json, gone = a.media.at(-1).id;
+  /* A comment that X no longer shows stays, and one saved without its picture gets it. */
+  const data = JSON.parse(D.get('SELECT data FROM items WHERE id = ?', post)!.data); delete data.comments.find((c: any) => c.media?.[0] === gone).media; data.comments.push({ id: '9999', name: 'Old', handle: 'old', text: 'since deleted', likes: 3 }); D.run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify(data), post); D.run('DELETE FROM media WHERE id = ?', gone);
+  const r = (await call('POST', `/api/items/${post}/reread`)).json; assert.equal(r.read, true); await idle(); const b = (await call('GET', `/api/items/${post}`)).json;
+  assert.deepEqual([b.category, b.priority, b.note, b.saved, b.surfaced, b.title], [a.category, 2, 'mine', a.saved, a.surfaced, a.title]); assert.equal(b.media.length, a.media.length); assert.ok(b.media.every((m: any) => m.ready)); assert.deepEqual(b.media.slice(0, -1).map((m: any) => m.id), a.media.slice(0, -1).map((m: any) => m.id));
+  assert.equal(b.data.comments.at(-1).text, 'since deleted'); assert.equal(b.linked.length, 4); assert.equal(b.data.comments.filter((c: any) => c.media).length, 2); await call('PATCH', `/api/items/${post}`, { note: '', priority: 1 });
+});
+test('a page that wants a person is never saved as its content, and can be read again', async () => {
+  const url = `${origin}/album/music-has-the-right-to-children`, d = (await call('POST', '/api/preview', { url })).json; assert.equal(d.blocked, true); assert.equal(d.title, 'Music has the right to children'); assert.equal(d.text, '');
+  assert.equal((await call('POST', '/api/preview', { url: `${origin}/shut` })).json.blocked, true);
+  const s = (await call('POST', '/api/items', { draft: d.id, category: cats.Objects, currents: [current], priority: 0 })).json; D.run("UPDATE items SET title = 'Client Challenge', mine = '?' WHERE id = ?", s.id);
+  let r = (await call('POST', `/api/items/${s.id}/reread`)).json; assert.equal(r.read, false); assert.equal(r.item.title, 'Music has the right to children'); assert.equal(r.item.data.blocked, true);
+  closed = false; r = (await call('POST', `/api/items/${s.id}/reread`)).json; assert.equal(r.read, true); await idle(); let i = (await call('GET', `/api/items/${s.id}`)).json;
+  assert.deepEqual([i.title, i.text, i.media.length, i.category, i.priority, i.currents.length, i.data.blocked], ['Music Has the Right to Children', '17 track album', 1, cats.Objects, 0, 1, undefined]);
+  await call('PATCH', `/api/items/${s.id}`, { title: 'My own name' }); closed = true; await call('POST', `/api/items/${s.id}/reread`); closed = false; await call('POST', `/api/items/${s.id}/reread`); i = (await call('GET', `/api/items/${s.id}`)).json; assert.equal(i.title, 'My own name'); assert.equal(i.media.length, 1);
+  assert.deepEqual([...names], [C.AGENT]); D.run('DELETE FROM items WHERE id = ?', s.id);
+});
+test('words in pictures are read where a category asks for it', async () => {
+  const at = `${origin}/cover.png`, d = (await call('POST', '/api/preview', { url: at })).json, s = (await call('POST', '/api/items', { draft: d.id, category: cats.Images })).json; await idle(); D.run("UPDATE items SET title = '' WHERE id = ?", s.id);
+  assert.equal((await call('GET', '/api/items?q=glass')).json.total, 0); await call('PATCH', `/api/categories/${cats.Images}`, { rules: { ocr: true } }); await idle(60_000);
+  let i = (await call('GET', `/api/items/${s.id}`)).json; assert.equal(i.title, 'The Quiet River'); assert.match(i.media[0].words, /THE QUIET\nRIVER\na novel about glass/); assert.equal((await call('GET', '/api/items?q=glass')).json.total, 1);
+  /* A title you typed stays, and other categories are left alone. */
+  await call('PATCH', `/api/categories/${cats.Books}`, { rules: { ocr: true, lookup: false } }); const b = '----o', img = readFileSync(join(import.meta.dirname, 'cover.png')), up = async () => (await call('POST', '/api/uploads', Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="f"; filename="c.png"\r\nContent-Type: image/png\r\n\r\n`), img, Buffer.from(`\r\n--${b}--\r\n`)]), { 'content-type': `multipart/form-data; boundary=${b}` })).json.files[0].id;
+  const k = (await call('POST', '/api/items', { uploads: [await up()], category: cats.Books })).json.id, t = (await call('POST', '/api/items', { uploads: [await up()], title: 'Mine', category: cats.Books })).json.id, o = (await call('POST', '/api/items', { uploads: [await up()], category: cats.Places })).json.id; await idle(60_000);
+  assert.deepEqual([k, t, o].map((x) => D.get('SELECT title FROM items WHERE id = ?', x)!.title), ['The Quiet River', 'Mine', '']); assert.equal(D.get('SELECT words FROM media WHERE item = ?', o)!.words, null);
+  await call('PATCH', `/api/categories/${cats.Books}`, { rules: { ocr: false, lookup: true } }); await call('PATCH', `/api/categories/${cats.Images}`, { rules: { ocr: false } }); for (const x of [s.id, k, t, o]) D.run('DELETE FROM items WHERE id = ?', x); D.run("DELETE FROM search WHERE rowid NOT IN (SELECT n FROM items)");
+});
+test('titles in capitals calm down, short names do not', () => {
+  for (const [a, b] of [['THE EYE OF THE MASTER', 'The Eye of the Master'], ['HISTORY OF AI: A STORY OF US', 'History of AI: A Story of Us'], ["DON'T LOOK BACK", "Don't Look Back"], ["L'ÉTRANGER DE CAMUS", "L'Étranger de Camus"], ['WORLD WAR II', 'World War II'], ['IKEA', 'IKEA'], ['Left as it IS', 'Left as it IS'], ['ÜBER DIE GEWISSHEIT', 'Über die Gewissheit']]) assert.equal(calm(a), b);
 });
 test('videos stay a still image unless the category asks for them', async () => {
   const a = (await call('POST', '/api/items', { draft: (await call('POST', '/api/preview', { url: 'https://x.com/ada/status/300' })).json.id, category: cats.Images })).json; await idle();

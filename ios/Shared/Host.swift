@@ -74,6 +74,7 @@ final class Files: NSObject, WKURLSchemeHandler {
 class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
     let files = Files(); private(set) var web: WKWebView!; var gather: Task<SharedInput, Never>?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
     private var answered = false
+    private let choice = UISelectionFeedbackGenerator(), touch = UIImpactFeedbackGenerator(style: .light), result = UINotificationFeedbackGenerator()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private static let ground = UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0.937, alpha: 1) : UIColor(white: 0.157, alpha: 1) }
 
@@ -116,7 +117,16 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "open": if let s = b["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme) { leave(u) }; return (true, nil)
         case "copy": UIPasteboard.general.string = b["text"] as? String; return (true, nil)
         case "keep": let ids = b["media"] as? [String] ?? []; Task { await files.keep(ids) }; return (true, nil)
-        case "done": if b["saved"] as? Bool == true { UINotificationFeedbackGenerator().notificationOccurred(.success) }; finished?(b["saved"] as? Bool ?? false); return (true, nil)
+        case "done": if b["saved"] as? Bool == true { result.notificationOccurred(.success) }; finished?(b["saved"] as? Bool ?? false); return (true, nil)
+        case "tap":
+            switch b["kind"] as? String {
+            case "select": choice.selectionChanged(); choice.prepare()
+            case "success": result.notificationOccurred(.success)
+            case "warning": result.notificationOccurred(.warning)
+            case "error": result.notificationOccurred(.error)
+            default: touch.impactOccurred(); touch.prepare()
+            }
+            return (true, nil)
         case "export":
             do { let f = try await files.export(b["path"] as? String ?? "/api/export"), a = UIActivityViewController(activityItems: [f], applicationActivities: nil); a.popoverPresentationController?.sourceView = view; a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1); present(a, animated: true); return (true, nil) } catch { return (nil, "The export did not come through") }
         default: return (nil, "Unknown")

@@ -8,7 +8,8 @@ RUN npm run build
 FROM node:24-bookworm AS deps
 WORKDIR /src/server
 COPY server/package.json server/package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+# The text reader ships builds for browsers and larger language files that are not needed here.
+RUN npm ci --omit=dev --no-audit --no-fund && find node_modules/tesseract.js-core -name '*.wasm.js' -delete && rm -rf node_modules/@tesseract.js-data/*/4.0.0 node_modules/tesseract.js/dist
 
 FROM node:24-bookworm-slim
 ARG VERSION=dev

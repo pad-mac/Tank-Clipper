@@ -10,7 +10,7 @@ import { get, id, run } from './db.ts';
 import { grab } from './net.ts';
 
 sharp.cache({ memory: 64 }); sharp.concurrency(1);
-export type Media = { id: string; item: string; pos: number; kind: 'image' | 'video'; hash: string | null; mime: string | null; w: number | null; h: number | null; bytes: number | null; palette: string | null; alt: string; origin: string | null };
+export type Media = { id: string; item: string; pos: number; kind: 'image' | 'video'; hash: string | null; mime: string | null; w: number | null; h: number | null; bytes: number | null; palette: string | null; alt: string; origin: string | null; part: string; words: string | null };
 
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/heif': 'heic', 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm' };
 export const filePath = (hash: string, mime: string) => join(dirs.media, hash.slice(0, 2), `${hash}.${EXT[mime] || 'bin'}`);
@@ -56,12 +56,11 @@ export async function intake(stream: AsyncIterable<Uint8Array> | NodeJS.Readable
     return await settle(tmp, sum.digest('hex'), kind, type);
   } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
-export function addMedia(item: string, pos: number, kind: 'image' | 'video', origin: string | null, alt = '', size: { w?: number; h?: number } = {}) {
-  const m = id(); run('INSERT INTO media (id, item, pos, kind, origin, alt, w, h) VALUES (?,?,?,?,?,?,?,?)', m, item, pos, kind, origin, alt, size.w ?? null, size.h ?? null); return m;
+export function addMedia(item: string, pos: number, kind: 'image' | 'video', origin: string | null, alt = '', size: { w?: number; h?: number } = {}, part = '') {
+  const m = id(); run('INSERT INTO media (id, item, pos, kind, origin, alt, w, h, part) VALUES (?,?,?,?,?,?,?,?,?)', m, item, pos, kind, origin, alt, size.w ?? null, size.h ?? null, part); return m;
 }
 export const setMedia = (m: string, s: Awaited<ReturnType<typeof intake>>) => run('UPDATE media SET hash = ?, mime = ?, w = coalesce(?, w), h = coalesce(?, h), bytes = ?, palette = ? WHERE id = ?', s.hash, s.mime, s.w, s.h, s.bytes, s.palette, m);
 
-const BROWSER = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36';
 const busy = new Map<string, Promise<void>>();
 /** Fetch the original of one media row. Asking twice at once downloads once. */
 export function download(m: Media) {
@@ -69,7 +68,7 @@ export function download(m: Media) {
   let p = busy.get(m.id);
   if (!p) {
     p = (async () => {
-      const { r } = await grab(m.origin!, { agent: BROWSER, accept: m.kind === 'image' ? 'image/avif,image/webp,image/*,*/*;q=0.5' : 'video/*,*/*;q=0.5', timeout: m.kind === 'video' ? 600_000 : 60_000 });
+      const { r } = await grab(m.origin!, { accept: m.kind === 'image' ? 'image/avif,image/webp,image/*,*/*;q=0.5' : 'video/*,*/*;q=0.5', timeout: m.kind === 'video' ? 600_000 : 60_000 });
       if (!r.ok || !r.body) { await r.body?.cancel(); throw new Error(`Media answered ${r.status}`); }
       setMedia(m.id, await intake(r.body as any, m.kind, (r.headers.get('content-type') || '').split(';')[0]));
     })().finally(() => busy.delete(m.id));

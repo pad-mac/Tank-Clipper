@@ -97,6 +97,10 @@ h1, h2, h3, p { margin: 0; font-weight: 400; }
 .two { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .empty { padding: 40px 24px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--ink2); }
 
+.books.sq .cover { aspect-ratio: 1; }
+.rows { display: flex; flex-direction: column; gap: 2px; } .rows > div { display: flex; gap: 2px; content-visibility: auto; } .rows a { position: relative; min-width: 0; height: 100%; overflow: hidden; background: var(--panel2); } .rows img { width: 100%; height: 100%; object-fit: cover; } .rows .play { left: 6px; bottom: 6px; transform: scale(.8); transform-origin: 0 100%; }
+.pad.top { min-height: 0; padding-bottom: 20px; } .flush { padding-bottom: calc(var(--bot-safe) + 128px); }
+
 /* depth gauge: lies over the page and never moves it */
 .gauge { position: absolute; right: 0; top: 0; bottom: 0; width: 132px; pointer-events: none; opacity: 0; transition: opacity .25s; background: linear-gradient(270deg, var(--scrim) 0%, transparent 100%); z-index: 4; } .gauge.on { opacity: 1; }
 .gauge > div { position: absolute; right: 0; top: calc(var(--top-safe) + 56px); bottom: calc(var(--bot-safe) + 112px); width: 132px; } .gauge i { position: absolute; right: 12px; height: 1px; }
@@ -107,9 +111,10 @@ h1, h2, h3, p { margin: 0; font-weight: 400; }
 /* sheets */
 .veil { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; justify-content: center; animation: veil .18s ease-out; }
 .sheet { width: 100%; max-width: 460px; max-height: calc(100% - max(var(--top-safe), 12px) - 8px); margin: 8px 8px max(8px, calc(var(--bot-safe) - 18px)); padding: 20px; border-radius: 32px; border: 1px solid var(--line); background: var(--sheet); display: flex; flex-direction: column; gap: 14px; overflow-y: auto; animation: sheet .22s cubic-bezier(.2, .8, .3, 1); }
-.sheet.full { height: 800px; overflow: hidden; } /* while typing, only what belongs to finding a place stays */
+.sheet > * { flex-shrink: 0; } .sheet > .grow { flex-shrink: 1; } .screen, .sheet, .sheet > .grow { overscroll-behavior: contain; }
+.sheet.full { height: 800px; } /* while typing, only what belongs to finding a place stays */
 .typing .calm { display: none; }
-.plain .veil { background: transparent; animation: none; } .plain .sheet { max-width: none; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; animation: none; padding-bottom: calc(max(var(--bot-safe), 12px) + 8px); }
+[data-share] .veil { background: transparent; animation: none; } [data-share] .sheet { max-width: none; height: 100%; max-height: none; margin: 0; border: 0; border-radius: 0; animation: none; padding-bottom: calc(max(var(--bot-safe), 12px) + 8px); }
 @keyframes veil { from { opacity: 0; } } @keyframes sheet { from { transform: translateY(24px); opacity: 0; } }
 .note { position: fixed; z-index: 40; left: 50%; bottom: calc(var(--bot-safe) + 104px); transform: translateX(-50%); max-width: calc(100% - 40px); min-height: 48px; padding: 6px 20px; border-radius: 24px; border: 1px solid var(--line); background: var(--bar); font-size: 14px; display: flex; align-items: center; gap: 16px; animation: sheet2 .18s ease-out; } .note button { flex: none; height: 36px; font-weight: 600; } @keyframes sheet2 { from { opacity: 0; } }
 
@@ -138,7 +143,7 @@ h1, h2, h3, p { margin: 0; font-weight: 400; }
   .veil { align-items: center; } .note { bottom: 104px; } .gauge > div, .thumb { top: 40px; bottom: 40px; }
   .insp .pill { flex: 1 1 0; }
   .insp { width: 300px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; overflow-y: auto; }
-  .books { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 28px 20px; } .cols { gap: 20px; } .cols > div { gap: 20px; }
+  .flush { padding-bottom: 0; } .pad.top { max-width: none; padding-bottom: 24px; } .books { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 28px 20px; } .cols { gap: 20px; } .cols > div { gap: 20px; }
 }
 @media (max-width: 1079px) { .side, .insp { display: none; } .mainpart { position: absolute; inset: 0; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

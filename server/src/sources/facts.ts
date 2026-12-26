@@ -19,6 +19,27 @@ export async function findBook(title: string, author = ''): Promise<Book | null>
   return b ? { title: b.title, author: (b.author_name ?? []).slice(0, 2).join(' and '), year: b.first_publish_year, cover: b.cover_i ? `https://covers.openlibrary.org/b/id/${b.cover_i}-L.jpg` : undefined, url: `https://openlibrary.org${b.key}` } : null;
 }
 
+type Printed = { text: string; sure: number; h: number };
+/** Which book is this, going by the words on its cover? Only an answer whose title and author are both printed there counts. */
+export async function findCover(rows: Printed[], head = ''): Promise<{ book: Book | null; writers: string[] }> {
+  const ok = rows.filter((r) => r.sure >= 70), top = Math.max(0, ...ok.map((r) => r.h)), big = ok.filter((r) => r.h >= top * 0.35).slice(0, 8), seen = new Set(words(ok.map((r) => r.text).join(' '))), writers = new Set<string>(); if (!big.length) return { book: null, writers: [] };
+  const line = (r: Printed[]) => words(r.map((x) => x.text).join(' ')).join(' '), tall = [...big].sort((a, b) => b.h - a.h), main = words(head);
+  const tries = [...new Set([line(big), line(tall.slice(0, 2)), ...tall.slice(0, 3).map((r) => line([r]))])].filter((q) => q.length > 4 && q.split(' ').length <= 14).slice(0, 4); let best = null as { book: Book; s: number } | null;
+  for (const q of tries) {
+    const docs: any[] = (await polite<any>(`https://openlibrary.org/search.json?${new URLSearchParams({ q, limit: '20', fields: 'title,author_name,first_publish_year,cover_i,key,edition_count,editions,editions.title' })}`)).docs ?? [];
+    for (const d of docs) {
+      const by: string[] = (d.author_name ?? []).slice(0, 4); let said = false; for (const n of by) { const w = words(n); if (w.length > 1 && w.every((x) => seen.has(x))) writers.add(n); if (w.length && seen.has(w.at(-1)!)) said = true; } if (!said) continue;
+      for (const t of [d.title, ...(d.editions?.docs ?? []).map((e: any) => e.title)]) {
+        const w = words(t ?? ''); if (w.join('').length < 4 || !w.every((x) => seen.has(x)) || by.some((n) => words(n).join(' ') === w.join(' '))) continue;
+        const s = (main.length ? (3 * main.filter((x) => w.includes(x)).length) / main.length : 0) + (w.join(' ') === main.join(' ') ? 2 : 0) + Math.min(3, w.length) + Math.min(2, (d.edition_count ?? 0) / 20);
+        if (!best || s > best.s) best = { s, book: { title: head && w.join(' ') === main.join(' ') ? head : t, author: by.slice(0, 2).join(' and '), year: d.first_publish_year, url: `https://openlibrary.org${d.key}` } };
+      }
+    }
+    if (best && (!main.length || best.s >= 5)) break;
+  }
+  return { book: best?.book ?? null, writers: [...writers] };
+}
+
 export type Person = { name: string; known: string; about: string; url: string; portrait?: string; born?: string; died?: string; birthplace?: string; works?: string };
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 export function wikiDate(v: any) { const m = String(v?.time ?? '').match(/^([+-])0*(\d+)-(\d\d)-(\d\d)/); if (!m) return undefined; const y = m[2] + (m[1] === '-' ? ' BC' : ''); return v.precision >= 11 ? `${+m[4]} ${MONTHS[+m[3] - 1]} ${y}` : v.precision === 10 ? `${MONTHS[+m[3] - 1]} ${y}` : v.precision === 9 ? y : undefined; }

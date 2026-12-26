@@ -1,4 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { pic, type Card, type Current } from './api.ts';
 import { ICONS, type Icon } from './icons.ts';
@@ -17,12 +18,14 @@ export const Avatar = ({ name, s = 36 }: { name: string; s?: number }) => <div a
 export const Empty = ({ a, b, children }: { a: string; b?: string; children?: ComponentChildren }) => <div class="empty"><Se s={22}>{a}</Se>{b && <p class="k" style="max-width:300px;line-height:1.45">{b}</p>}{children}</div>;
 export const Img = (p: JSX.IntrinsicElements['img']) => <img loading="lazy" decoding="async" {...p} />;
 
+/** Above everything, wherever it is called from. Inside a scrolling page, iOS would put it under the navigation. */
+export const Over = ({ children }: { children: ComponentChildren }) => createPortal(<>{children}</>, document.getElementById('over')!);
 export function Sheet({ close, children, title, full }: { close: () => void; children: ComponentChildren; title?: ComponentChildren; full?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), from = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }; addEventListener('keydown', k); if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true }); return () => { removeEventListener('keydown', k); from.current?.focus?.({ preventScroll: true }); }; }, []);
   /* The keyboard covers the lower part of the page: lift the sheet above it. */
   const [kb, setKb] = useState(0); useEffect(() => { const v = visualViewport; if (!v) return; const f = () => setKb(Math.max(0, innerHeight - v.height - v.offsetTop)); v.addEventListener('resize', f); v.addEventListener('scroll', f); return () => { v.removeEventListener('resize', f); v.removeEventListener('scroll', f); }; }, []);
-  return <div class="veil" style={kb > 80 ? `bottom:${kb}px` : ''} onClick={(e) => e.target === e.currentTarget && close()}><div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" class={`sheet${full ? ' full' : ''}${kb > 80 ? ' typing' : ''}`} style="outline:0">{title && <div class="row between" style="gap:12px"><div class="grow">{typeof title === 'string' ? <Se s={24} as="h1">{title}</Se> : title}</div><Circ n="close" label="Close" on={close} /></div>}{children}</div></div>;
+  return <Over><div class="veil" style={kb > 80 ? `bottom:${kb}px` : ''} onClick={(e) => e.target === e.currentTarget && close()}><div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" class={`sheet${full ? ' full' : ''}${kb > 80 ? ' typing' : ''}`} style="outline:0">{title && <div class="row between" style="gap:12px"><div class="grow">{typeof title === 'string' ? <Se s={24} as="h1">{title}</Se> : title}</div><Circ n="close" label="Close" on={close} /></div>}{children}</div></div></Over>;
 }
 export type Act = { label: string; sub?: string; go: () => void };
 export const Menu = ({ acts, close, title }: { acts: (Act | false | null | undefined)[]; close: () => void; title: string }) => <Sheet close={close} title={title}><div class="box">{acts.filter((a): a is Act => !!a).map((a) => <button type="button" class="line" onClick={() => { close(); a.go(); }}><span class="col" style="gap:2px"><b>{a.label}</b>{a.sub && <span class="k">{a.sub}</span>}</span><span style="color:var(--ink3)"><Ic n="chev" s={18} /></span></button>)}</div></Sheet>;
@@ -55,9 +58,24 @@ export function Masonry({ items, cols, width, on, picked, act }: { items: Card[]
   const lanes = useMemo(() => { const l = Array.from({ length: cols }, () => ({ h: 0, items: [] as Card[] })), w = (width - 12 * (cols - 1)) / cols; for (const i of items) { const s = l.reduce((a, b) => (b.h < a.h - 1 ? b : a)); s.items.push(i); s.h += tall(i, w) + 16; } return l; }, [items, cols, width]);
   return <div class="cols">{lanes.map((l) => <div>{l.items.map((i) => <Piece key={i.id} i={i} on={on} picked={picked === i.id} act={act?.(i)} />)}</div>)}</div>;
 }
+/** Pictures only, edge to edge: every row is filled to the full width and keeps the shape of each picture. */
+export function Rows({ items }: { items: Card[] }) {
+  const [ref, w] = useWidth<HTMLDivElement>(), gap = 2, rows = useMemo(() => {
+    const goal = w < 700 ? w * 0.31 : Math.min(250, Math.max(200, w * 0.2)), out: { h: number; full: boolean; items: { i: Card; r: number }[] }[] = []; let row: { i: Card; r: number }[] = [], sum = 0; if (!w) return out;
+    const high = (n: number, s: number) => (w - gap * (n - 1)) / s;
+    for (const i of items) {
+      const m = i.media[0]; if (!m) continue; const r = m.w && m.h ? Math.min(2.6, Math.max(0.45, m.w / m.h)) : 1;
+      /* Break the row where its height comes closest to the goal. */
+      if (row.length && high(row.length + 1, sum + r) < goal && high(row.length, sum) - goal < goal - high(row.length + 1, sum + r)) { out.push({ h: high(row.length, sum), full: true, items: row }); row = []; sum = 0; }
+      row.push({ i, r }); sum += r; if (high(row.length, sum) <= goal) { out.push({ h: high(row.length, sum), full: true, items: row }); row = []; sum = 0; }
+    }
+    if (row.length) { const h = high(row.length, sum), full = h < goal * 1.35; out.push({ h: full ? h : goal, full, items: row }); } return out;
+  }, [items, w]);
+  return <div ref={ref} class="rows">{rows.map((l) => <div key={l.items[0].i.id} style={`height:${l.h.toFixed(2)}px;contain-intrinsic-size:auto ${l.h.toFixed(0)}px`}>{l.items.map(({ i, r }) => <a key={i.id} href={`#/i/${i.id}`} aria-label={i.title || i.author || 'Saved picture'} style={l.full ? `flex:${r.toFixed(4)} 1 0` : `flex:none;width:${(l.h * r).toFixed(2)}px`}><Img src={pic(i.media[0].id, l.h * r * Math.min(3, devicePixelRatio) > 400 ? 'm' : 's')} alt={i.media[0].alt || i.title} />{i.video && <span class="play" />}</a>)}</div>)}</div>;
+}
 export const Tiles = ({ items, cols, gap, r, text }: { items: (Card | null)[]; cols: number; gap: number; r: number; text: boolean }) => <div class="tiles" style={`grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${gap}px`}>{items.map((i) => !i ? <a style={`border-radius:${r}px`} /> : <a key={i.id} href={`#/i/${i.id}`} aria-label={i.title || i.author || 'Saved thing'} style={`border-radius:${r}px`}>{i.media[0] ? <Img src={pic(i.media[0].id, 's')} alt="" /> : text ? <p>{i.kind === 'person' || i.kind === 'book' ? i.title : words(i)}</p> : <span class="bars"><i style="width:90%" /><i style="width:70%" /><i style="width:80%" /></span>}</a>)}</div>;
 export const Cover = ({ i }: { i: Card }) => i.media[0] ? <Img class="cover" src={pic(i.media[0].id, 'm')} alt={`Cover of ${i.title || 'an untitled book'}`} /> : i.kind === 'post' || i.kind === 'text' ? <div class="cover blank"><span class="tiny" style="color:var(--ink2);line-height:1.45">{i.text}</span></div> : <div class="cover blank"><Se s={15} l={1.23}>{i.title || 'Untitled'}</Se><span class="tiny" style="color:var(--ink2)">{i.sub || i.author}</span></div>;
-export const Book = ({ i }: { i: Card }) => <a class="col" style="gap:8px" href={`#/i/${i.id}`}><Cover i={i} /><span class="col" style="gap:2px"><Se s={15.5}>{(i.kind === 'post' ? i.author : i.title) || 'Untitled'}</Se>{i.kind !== 'post' && (i.sub || i.author) && <span class="tiny">{i.sub || i.author}</span>}</span></a>;
+export const Book = ({ i }: { i: Card }) => <a class="col" style="gap:8px" href={`#/i/${i.id}`}><Cover i={i} />{!(i.kind === 'image' && !i.title) && <span class="col" style="gap:2px"><Se s={15.5}>{(i.kind === 'post' ? i.author : i.title) || 'Untitled'}</Se>{i.kind !== 'post' && (i.sub || i.author) && <span class="tiny">{i.sub || i.author}</span>}</span>}</a>;
 export const Line = ({ i, right }: { i: Card; right?: ComponentChildren }) => { const book = i.kind === 'book' || category(i.category)?.type === 'books', at = `width:${book ? 36 : 54}px;height:54px;flex:none;border-radius:${book ? 5 : 10}px;background:var(--panel2);`; return <a class="row" href={`#/i/${i.id}`} style="gap:14px;min-height:72px;padding:9px 0;border-top:1px solid var(--line)">{i.media[0] ? <Img src={pic(i.media[0].id, 's')} alt="" style={`${at}object-fit:cover`} /> : <span class="bars" style={`${at}justify-content:center`}><i style="width:90%" /><i style="width:70%" /><i style="width:80%" /></span>}<span class="col grow" style="gap:2px"><Se s={18} class="cut">{(i.kind === 'post' ? i.author : i.title) || 'Untitled'}</Se><span class="k cut">{i.kind === 'post' || i.kind === 'text' ? i.text : i.sub || i.author || i.source}</span></span>{right ?? <span class="k num">{i.year}</span>}</a>; };
 export function useWidth<T extends HTMLElement>() { const ref = useRef<T>(null), [w, set] = useState(0); useEffect(() => { const el = ref.current; if (!el) return; const o = new ResizeObserver(() => { if (el.clientWidth) set(el.clientWidth); }); o.observe(el); set(el.clientWidth); return () => o.disconnect(); }, []); return [ref, w] as const; }
 /** Remembers how far a screen was scrolled, so going back lands where you left. */

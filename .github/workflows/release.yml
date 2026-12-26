@@ -33,6 +33,9 @@ jobs:
           curl -fsS localhost:8080/ | grep -q '<title>Tank'
           node .github/scripts/seed.mjs http://localhost:8080 || (cd server && npm ci --omit=dev --no-audit --no-fund && node ../.github/scripts/seed.mjs http://localhost:8080)
           docker exec tank-try node src/cli.ts export /tmp/x.zip
+          docker cp server/test/cover.png tank-try:/tmp/cover.png
+          docker exec tank-try node -e "import('/app/src/ocr.ts').then(async (o) => { const t = Date.now(), r = await o.readWords('/tmp/cover.png'); console.log(r.map((x) => x.text).join(' / '), Date.now() - t, 'ms'); await o.sleep(); })" | tee /tmp/words; grep -q 'THE QUIET / RIVER' /tmp/words
+          docker images tank:release-${{ matrix.arch }}
       - run: docker save tank:release-${{ matrix.arch }} | gzip -9 > tank-server-${{ matrix.arch }}.tar.gz
       - uses: actions/upload-artifact@v4
         with: { name: "server-${{ matrix.arch }}", path: "tank-server-*.tar.gz", compression-level: 0, retention-days: 3 }

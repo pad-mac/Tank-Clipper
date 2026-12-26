@@ -16,6 +16,8 @@ const shots = (m: any): Shot[] => (m?.all ?? []).map((a: any): Shot | null => {
   const best = mp4.find((f: any) => (f.bitrate ?? 0) <= 5_500_000) ?? mp4.at(-1);
   return { kind: 'video', url: best?.url ?? a.url, poster: a.thumbnail_url, w: a.width, h: a.height, alt: a.altText || '' };
 }).filter(Boolean) as Shot[];
+/** Pictures under a comment: a still for a video, and large instead of original size. */
+export const under = (m: Shot[]): Shot[] => m.slice(0, 4).map((s) => ({ kind: 'image', url: (s.kind === 'video' ? s.poster! : s.url).replace(/^(https:\/\/pbs\.twimg\.com\/media\/[^?]+\?(?:.*&)?name=)orig\b/, '$1large'), w: s.w, h: s.h, alt: s.alt }));
 const post = (s: any, deep = true): Post => ({
   id: s.id, text: s.text ?? '', at: (s.created_timestamp ?? 0) * 1000, url: s.url, name: s.author?.name ?? '', handle: s.author?.screen_name ?? '', likes: s.likes ?? 0, reposts: s.reposts ?? 0, media: shots(s.media),
   ...(deep && s.quote?.id && { quote: post(s.quote, false) }), ...(s.card?.url && { card: { url: s.card.url, title: s.card.title ?? '', domain: s.card.domain ?? '' } }),

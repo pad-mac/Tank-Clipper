@@ -2,7 +2,7 @@ import { all, db, get, json, run } from './db.ts';
 
 type Job = { id: number; user: string; kind: string; item: string | null; data: string; tries: number };
 export type Work = (j: { user: string; item: string; data: any; tries: number }) => Promise<void>;
-const works = new Map<string, Work>(); const active = new Set<number>(); let stopped = false, timer: NodeJS.Timeout | undefined;
+const works = new Map<string, Work>(); const active = new Map<number, string>(); let stopped = false, timer: NodeJS.Timeout | undefined;
 const WIDTH = 4, TRIES = 5;
 
 export const work = (kind: string, f: Work) => works.set(kind, f);
@@ -14,9 +14,9 @@ const wake = (ms: number) => { if (stopped) return; clearTimeout(timer); timer =
 function tick() {
   if (stopped || !db.open) return;
   const free = WIDTH - active.size;
-  /* Things you just saved come before a long import. */
-  if (free > 0) for (const j of all<Job>("SELECT * FROM jobs WHERE due <= ? AND tries < ? ORDER BY kind IN ('import', 'xfill', 'cover'), due LIMIT ?", Date.now(), TRIES, free + active.size)) {
-    if (active.has(j.id) || active.size >= WIDTH) continue; active.add(j.id);
+  /* Things you just saved come before a long import, and reading words in pictures comes last, one at a time. */
+  if (free > 0) for (const j of all<Job>("SELECT * FROM jobs WHERE due <= ? AND tries < ? ORDER BY kind = 'ocr', kind IN ('import', 'xfill', 'cover'), due LIMIT ?", Date.now(), TRIES, free + active.size)) {
+    if (active.has(j.id) || active.size >= WIDTH || (j.kind === 'ocr' && [...active.values()].includes('ocr'))) continue; active.set(j.id, j.kind);
     const f = works.get(j.kind);
     (f ? f({ user: j.user, item: j.item ?? '', data: json(j.data, {}), tries: j.tries }) : Promise.resolve())
       .then(() => { if (db.open) run('DELETE FROM jobs WHERE id = ?', j.id); }, (e) => { if (db.open) run('UPDATE jobs SET tries = tries + 1, due = ?, error = ? WHERE id = ?', Date.now() + 20_000 * 4 ** j.tries, String(e?.message ?? e).slice(0, 300), j.id); })

@@ -1,15 +1,15 @@
 /** Talks to the server. Inside the iPhone app it uses a stored address and token, in the browser the cookie. */
-export type Pic = { id: string; w: number | null; h: number | null; kind: string; alt: string };
+export type Pic = { id: string; w: number | null; h: number | null; kind: string; alt: string; part?: string };
 export type Card = { id: string; kind: string; title: string; author: string; text: string; source: string; category: string | null; currents: string[]; priority: number; state: string; saved: number; deleted?: number; media: Pic[]; pics: number; video: boolean; comments: number; posts: number; sub: string; year: string; born: string };
 export type Field = { key: string; name: string; type: 'text' | 'person' | 'number' | 'date' | 'choice' | 'link'; options?: string[] };
-export type Rules = { layout: 'covers' | 'list' | 'mixed'; split?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
+export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
 export type Category = { id: string; name: string; type: string; fields: Field[]; rules: Rules; count: number; cover: string | null; latest: string };
 export type Current = { id: string; name: string; offline: boolean; count: number; first: number; last: number; acts: number[] };
 export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; size: number; fontName: string };
 export type Home = { categories: Category[]; currents: Current[]; prefs: Prefs; total: number; trash: number; version: string };
 export type XPost = { id: string; text: string; at: number; likes: number; media?: string[]; video?: boolean; quote?: { name: string; handle: string; text: string; url: string; media?: string[] }; card?: { url: string; title: string; domain: string } };
-export type Detail = Omit<Card, 'media'> & { updated: number; body: string; url: string | null; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null })[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number }[]; media?: string[] } };
-export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
+export type Detail = Omit<Card, 'media'> & { updated: number; body: string; url: string | null; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null; words: string | null })[]; page: boolean; busy: boolean; lines: string[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number; media?: string[] }[]; media?: string[]; blocked?: boolean } };
+export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; blocked?: boolean; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
 
 type Shared = { url?: string; text?: string; files?: { name: string; type: string; path: string }[] };
 type Bridge = { postMessage: (m: unknown) => Promise<any> };
@@ -17,6 +17,8 @@ const bridge = (window as any).webkit?.messageHandlers?.tank as Bridge | undefin
 /** Running inside the iPhone app or its share menu. */
 export const native = !!bridge;
 export const ask = <T = any>(cmd: string, o: object = {}): Promise<T> => (bridge ? bridge.postMessage({ cmd, ...o }) : Promise.reject(new Error('Only in the app')));
+/** A light tap you feel: when something is chosen or switched, a button does something, or something went well or wrong. */
+export const buzz = (kind: 'select' | 'light' | 'success' | 'warning' | 'error') => { if (native) void ask('tap', { kind }).catch(() => {}); else try { navigator.vibrate?.(kind === 'select' ? 6 : 12); } catch { /* not allowed yet */ } };
 export let server = '', token = '', shared: Shared | null = null;
 export async function connect() { if (!native) return; const c = await ask<{ server?: string; token?: string; shared?: Shared }>('config'); server = c.server ?? ''; token = c.token ?? ''; shared = c.shared ?? null; }
 export async function remember(s: string, t: string) { server = s; token = t; if (native) await ask('remember', { server: s, token: t }); }

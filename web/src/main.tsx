@@ -1,6 +1,6 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { ask, connect, Failed, native, onSignedOut, server, shared, token, type Card } from './api.ts';
+import { ask, buzz, connect, Failed, native, onSignedOut, server, shared, token, type Card } from './api.ts';
 import { Door, onDoor } from './screens/door.tsx';
 import { Inspector, Item } from './screens/item.tsx';
 import { Category, Current, Index, Rules, Search, Trash } from './screens/lists.tsx';
@@ -32,8 +32,8 @@ function App() {
 /** What the iPhone share menu shows: only the picker. */
 function Share() {
   const [g, set] = useState<Given | null>(null), [err, fail] = useState(''), end = (saved: boolean) => void ask('done', { saved });
-  useEffect(() => { sharedInput().then((x) => set(x ?? {}), () => fail('This could not be read')); }, []);
-  return <div class="plain" style="height:100%">{err ? <Empty a={err} /> : g && <Add given={g} close={() => end(false)} done={() => end(true)} />}</div>;
+  useEffect(() => { document.documentElement.dataset.share = ''; sharedInput().then((x) => set(x ?? {}), () => fail('This could not be read')); }, []);
+  return <div style="height:100%">{err ? <Empty a={err} /> : g && <Add given={g} close={() => end(false)} done={() => end(true)} />}</div>;
 }
 function Root() {
   const [s, set] = useState<'wait' | 'door' | 'in' | string>('wait'), share = !!shared;
@@ -43,4 +43,6 @@ function Root() {
   return <>{body}<Toast /></>;
 }
 if (!native && 'serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('./sw.js').catch(() => {});
+/* One place decides which taps are felt: choosing and switching, and buttons that do something. Opening an entry stays silent. */
+document.addEventListener('click', (e) => { const el = (e.target as HTMLElement).closest?.<HTMLButtonElement>('button, a'); if (!el || el.disabled) return; if (el.matches('[aria-pressed], [role=switch], [role=tab], .hit, .foot nav a')) buzz('select'); else if (el.matches('.pill, .add, .circ, .ghost, button.line')) buzz('light'); }, true);
 connect().catch(() => {}).then(() => render(<Root />, document.getElementById('app')!));

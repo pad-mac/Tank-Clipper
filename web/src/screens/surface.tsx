@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { pic, read, type Card } from '../api.ts';
+import { buzz, pic, read, type Card } from '../api.ts';
 import { count, go, n, oops, touch, useOffline, useStamp, useWide } from '../state.ts';
 import { Empty, Ic, Img, Masonry, Se, Tiles, useWidth } from '../ui.tsx';
 import { seek } from './lists.tsx';
@@ -62,10 +62,10 @@ export function Surface({ away, on, picked, first }: { away: boolean; on?: (i: C
 }
 
 function Gauge({ of, now }: { of: { current: HTMLDivElement | null }; now: number }) {
-  const [p, set] = useState(0), [on, show] = useState(false), [name, setName] = useState('Today'), [able, setAble] = useState(false), drag = useRef(false), hide = useRef(0);
+  const [p, set] = useState(0), [on, show] = useState(false), [name, setName] = useState('Today'), [able, setAble] = useState(false), said = useRef(''), drag = useRef(false), hide = useRef(0);
   const wake = () => { show(true); clearTimeout(hide.current); hide.current = window.setTimeout(() => { if (!drag.current) show(false); }, 1100); };
   useEffect(() => {
-    const el = of.current!; const f = (quiet?: boolean) => { const m = el.scrollHeight - el.clientHeight; setAble(m > el.clientHeight * 0.6); set(m > 0 ? Math.min(1, Math.max(0, el.scrollTop / m)) : 0); const mid = el.getBoundingClientRect().top + el.clientHeight * 0.5; let label = 'Today'; if (el.scrollTop > 160) label = 'Surface'; el.querySelectorAll<HTMLElement>('section[data-age]').forEach((s) => { const b = s.getBoundingClientRect(); if (b.top < mid) { const parts = s.dataset.age!; label = ago(Number(parts)); } }); setName(label); if (!quiet) wake(); };
+    const el = of.current!; const f = (quiet?: boolean) => { const m = el.scrollHeight - el.clientHeight; setAble(m > el.clientHeight * 0.6); set(m > 0 ? Math.min(1, Math.max(0, el.scrollTop / m)) : 0); const mid = el.getBoundingClientRect().top + el.clientHeight * 0.5; let label = 'Today'; if (el.scrollTop > 160) label = 'Surface'; el.querySelectorAll<HTMLElement>('section[data-age]').forEach((s) => { const b = s.getBoundingClientRect(); if (b.top < mid) { const parts = s.dataset.age!; label = ago(Number(parts)); } }); if (drag.current && said.current !== label) buzz('select'); said.current = label; setName(label); if (!quiet) wake(); };
     const h = () => f(), o = new ResizeObserver(() => f(true)); el.addEventListener('scroll', h, { passive: true }); o.observe(el.firstElementChild!); return () => { el.removeEventListener('scroll', h); o.disconnect(); clearTimeout(hide.current); };
   }, [now]);
   const seek = (e: PointerEvent) => { const el = of.current!, b = (e.currentTarget as HTMLElement).getBoundingClientRect(); el.scrollTop = Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)) * (el.scrollHeight - el.clientHeight); };

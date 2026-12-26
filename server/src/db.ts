@@ -2,14 +2,15 @@ import Database from 'better-sqlite3';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { DATA, makeDirs } from './config.ts';
+import { calm } from './words.ts';
 
 export const id = () => randomBytes(9).toString('base64url').replace(/[-_]/g, 'x');
 
 export type Field = { key: string; name: string; type: 'text' | 'person' | 'number' | 'date' | 'choice' | 'link'; options?: string[] };
-export type Rules = { layout: 'covers' | 'list' | 'mixed'; split?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
+export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
 export type CategoryType = 'books' | 'persons' | 'images' | 'posts' | 'objects' | 'places' | 'custom';
 
-const STEPS = [`
+const STEPS: (string | ((d: Database.Database) => void))[] = [`
 CREATE TABLE users (id TEXT PRIMARY KEY, name TEXT NOT NULL, pass TEXT, created INTEGER NOT NULL);
 CREATE TABLE sessions (token TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, label TEXT, created INTEGER NOT NULL, seen INTEGER NOT NULL);
 CREATE TABLE passkeys (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, key BLOB NOT NULL, counter INTEGER NOT NULL, label TEXT, created INTEGER NOT NULL);
@@ -46,7 +47,12 @@ CREATE TABLE jobs (id INTEGER PRIMARY KEY, user TEXT NOT NULL, kind TEXT NOT NUL
 CREATE INDEX jobs_due ON jobs(due);
 CREATE TABLE imports (id TEXT PRIMARY KEY, user TEXT NOT NULL, source TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, error TEXT, created INTEGER NOT NULL);
 CREATE VIRTUAL TABLE search USING fts5(title, author, body, extra, tokenize = "unicode61 remove_diacritics 2", prefix = '2 3');
-`];
+`, (d) => {
+  /* media.part: 'comment' for pictures under someone's reply. media.words: what was read in a picture, null until it was looked at.
+     items.mine: what you typed yourself, so nothing Tank finds replaces it. '?' means saved before this was noted. */
+  d.exec("ALTER TABLE media ADD COLUMN part TEXT NOT NULL DEFAULT ''; ALTER TABLE media ADD COLUMN words TEXT; ALTER TABLE items ADD COLUMN mine TEXT NOT NULL DEFAULT '?'");
+  const put = d.prepare('UPDATE items SET title = ? WHERE id = ?'); for (const i of d.prepare("SELECT id, title FROM items WHERE source <> 'You' AND title <> '' AND title = upper(title)").all() as { id: string; title: string }[]) { const t = calm(i.title); if (t !== i.title) put.run(t, i.id); }
+}];
 
 export function open(file: string) {
   const d = new Database(file);
@@ -57,7 +63,7 @@ export function open(file: string) {
 export function migrate(d: Database.Database) {
   const at = d.pragma('user_version', { simple: true }) as number;
   if (at > STEPS.length) throw new Error(`This data was written by a newer Tank (${at}). Update the server first.`);
-  for (let i = at; i < STEPS.length; i++) d.transaction(() => { d.exec(STEPS[i]); d.pragma(`user_version = ${i + 1}`); })();
+  for (let i = at; i < STEPS.length; i++) d.transaction(() => { const s = STEPS[i]; if (typeof s === 'string') d.exec(s); else s(d); d.pragma(`user_version = ${i + 1}`); })();
 }
 export const SCHEMA = STEPS.length;
 

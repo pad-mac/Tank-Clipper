@@ -34,6 +34,11 @@ final class TankUITests: XCTestCase {
         let surface = app.staticTexts["Surface"].firstMatch; XCTAssertTrue(surface.waitForExistence(timeout: 30), "Surface did not appear"); wait(3); shot("3-surface")
         app.swipeUp(); shot("4-scrolling"); app.links["Categories and currents"].firstMatch.tap(); wait(2); shot("5-index")
         app.links.matching(NSPredicate(format: "label BEGINSWITH 'Books'")).firstMatch.tap(); wait(2); shot("6-books")
+        /* Menus have to lie above the navigation, down to their last line. */
+        app.links.matching(NSPredicate(format: "label CONTAINS 'Untitled' OR label CONTAINS 'Inhuman'")).firstMatch.tap(); wait(2); app.buttons["More"].firstMatch.tap(); wait(1); shot("6-menu")
+        let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Move to trash'")).firstMatch; XCTAssertTrue(trash.waitForExistence(timeout: 5)); XCTAssertTrue(trash.isHittable, "The end of the menu is covered")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit'")).firstMatch.tap(); wait(2); shot("6-edit"); let save = app.buttons["Save"].firstMatch; for _ in 0..<4 where !save.isHittable { app.swipeUp(); wait(1) }; XCTAssertTrue(save.isHittable, "Save is covered"); shot("6-edit-end"); save.tap(); wait(2); XCTAssertFalse(save.exists, "Save did nothing")
+        app.links["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(2); app.buttons["Images"].firstMatch.tap(); wait(3); shot("6-images")
         app.buttons["Add"].firstMatch.tap(); wait(2); shot("7-add")
         let box = app.textViews["A link or some words"].firstMatch; if box.waitForExistence(timeout: 5) { type("Typed on the phone", into: box, of: app); app.buttons["Continue"].firstMatch.tap(); wait(2); shot("8-picker"); let find = app.textFields["Find or create a category or current"].firstMatch; type("im", into: find, of: app); wait(1); shot("9-find") }
         app.terminate(); app.launch(); XCTAssertTrue(app.staticTexts["Surface"].firstMatch.waitForExistence(timeout: 30), "The sign-in was not remembered")

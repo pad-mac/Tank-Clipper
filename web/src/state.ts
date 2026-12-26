@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { api, kept, native, ask, offline, onOffline, read, type Category, type Current, type Home, type Prefs } from './api.ts';
+import { api, buzz, kept, native, ask, offline, onOffline, read, type Category, type Current, type Home, type Prefs } from './api.ts';
 
 export let home: Home | null = null;
 const watch = new Set<() => void>(); const tell = () => watch.forEach((f) => f());
@@ -41,7 +41,7 @@ export const useWide = () => { const q = matchMedia('(min-width: 1080px)'), [w, 
 type Note = { text: string; act?: { label: string; go: () => void } }; let note: Note | null = null, timer = 0; const noteWatch = new Set<() => void>();
 export const say = (text: string, act?: Note['act']) => { note = { text, act }; noteWatch.forEach((f) => f()); clearTimeout(timer); timer = window.setTimeout(() => { note = null; noteWatch.forEach((f) => f()); }, act ? 6000 : 3200); };
 export const useNote = () => { const [n, set] = useState(note); useEffect(() => { const f = () => set(note); noteWatch.add(f); return () => { noteWatch.delete(f); }; }, []); return n; };
-export const oops = (e: unknown) => say((e as Error)?.message ?? 'That did not work');
+export const oops = (e: unknown) => { buzz('error'); say((e as Error)?.message ?? 'That did not work'); };
 
 // ---------- keep offline
 let syncing = false;
@@ -50,7 +50,7 @@ export async function syncOffline(force = false) {
   syncing = true;
   try {
     const media: string[] = []; for (let o = 0, total = 1; o < total; o += 100) { const d = await api<{ total: number; items: any[] }>('GET', `/api/offline?offset=${o}`); total = d.total; await kept.put(d.items.map((i) => [`/api/items/${i.id}`, i])); for (const i of d.items) for (const m of i.media) if (m.ready && m.kind === 'image') media.push(m.id); }
-    for (const c of home.categories.filter((x) => x.rules.offline)) await read(`/api/items?category=${c.id}&limit=500`); for (const c of home.currents.filter((x) => x.offline)) await read(`/api/items?current=${c.id}&limit=500`);
+    for (const c of home.categories.filter((x) => x.rules.offline)) for (const p of ['', '&pics=1']) await read(`/api/items?category=${c.id}${p}&limit=500`); for (const c of home.currents.filter((x) => x.offline)) for (const p of ['', '&pics=1']) await read(`/api/items?current=${c.id}${p}&limit=500`);
     if (native) await ask('keep', { media });
     else if ('caches' in window) { const c = await caches.open('tank-keep'), want = new Set(media.flatMap((m) => [`/media/${m}?s=s`, `/media/${m}?s=m`])), have = new Set((await c.keys()).map((k) => { const u = new URL(k.url); return u.pathname + u.search; })); for (const k of have) if (!want.has(k)) await c.delete(k); for (const w of want) if (!have.has(w)) await c.add(w).catch(() => {}); }
     localStorage.setItem('tank.synced', String(Date.now()));

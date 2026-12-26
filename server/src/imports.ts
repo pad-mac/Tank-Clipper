@@ -1,10 +1,11 @@
 import { addCategory, all, get, id, run, tx } from './db.ts';
-import { Bad, dedupeOf, existing, index, insert } from './items.ts';
+import { Bad, dedupeOf, existing, index, insert, readLater } from './items.ts';
 import { addJob, work } from './jobs.ts';
 import { addMedia, setMedia, type intake } from './media.ts';
 import { getJson, Http } from './net.ts';
 import { site } from './sources/web.ts';
 import { xId } from './sources/x.ts';
+import { calm } from './words.ts';
 
 const API = process.env.TANK_RAINDROP || 'https://api.raindrop.io/rest/v1';
 export type Folder = { id: string; name: string; count: number; to: 'category' | 'current' };
@@ -42,8 +43,8 @@ export function place(user: string, r: In, to: { category: string | null; curren
     const key = r.key ?? (r.url ? dedupeOf(r.url) : null), old = key ? existing(user, key) : undefined, join = (i: string) => to.current && run('INSERT OR IGNORE INTO item_currents (item, current) VALUES (?,?)', i, to.current);
     if (old) { join(old.id); if (to.category && !old.category) run('UPDATE items SET category = ? WHERE id = ?', to.category, old.id); return { id: old.id, fresh: false }; }
     const x = r.url && xId(r.url), at = Math.min(Date.now(), r.at || Date.now()), pic = r.image || !!file;
-    const i = insert(user, { kind: pic ? 'image' : 'link', title: r.title, body: r.text, note: [r.note, r.tags.length ? r.tags.map((t) => '#' + t).join(' ') : ''].filter(Boolean).join('\n'), url: r.url ?? null, source: r.url ? site(r.url) : 'Import', dedupe: key, category: to.category ?? (x ? first(user, 'posts') : pic ? first(user, 'images') : null), priority: 1, saved: at, surfaced: at });
-    join(i); if (file) setMedia(addMedia(i, 0, video ? 'video' : 'image', null, r.title), file); else if (r.cover && !x) addMedia(i, 0, 'image', r.cover, r.title); index(i); return { id: i, fresh: true, x: !!x };
+    const i = insert(user, { kind: pic ? 'image' : 'link', title: calm(r.title), mine: '?', body: r.text, note: [r.note, r.tags.length ? r.tags.map((t) => '#' + t).join(' ') : ''].filter(Boolean).join('\n'), url: r.url ?? null, source: r.url ? site(r.url) : 'Import', dedupe: key, category: to.category ?? (x ? first(user, 'posts') : pic ? first(user, 'images') : null), priority: 1, saved: at, surfaced: at });
+    join(i); if (file) setMedia(addMedia(i, 0, video ? 'video' : 'image', null, r.title), file); else if (r.cover && !x) addMedia(i, 0, 'image', r.cover, r.title); index(i); readLater(user, i); return { id: i, fresh: true, x: !!x };
   });
 }
 let slot = 0;

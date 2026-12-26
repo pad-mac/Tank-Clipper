@@ -1,15 +1,17 @@
 import { all, get, json, run, tx } from './db.ts';
-import { attach, draft, dedupeOf, existing, fill, index, raise, settle, type Item } from './items.ts';
+import { attach, draft, dedupeOf, existing, fill, index, raise, readLater, settle, type Item } from './items.ts';
 import { addJob, work } from './jobs.ts';
-import { addMedia, download, type Media } from './media.ts';
-import { findBook, findPerson } from './sources/facts.ts';
+import { addMedia, download, filePath, type Media } from './media.ts';
+import { headline, readWords } from './ocr.ts';
+import { findBook, findCover, findPerson } from './sources/facts.ts';
+import { calm } from './words.ts';
 import { categoryOf } from './items.ts';
 
 const item = (i: string) => get<Item>('SELECT * FROM items WHERE id = ?', i);
-async function pictures({ item: i, tries }: { item: string; tries: number }) {
+async function pictures({ user, item: i, tries }: { user: string; item: string; tries: number }) {
   const left = all<Media>('SELECT * FROM media WHERE item = ? AND hash IS NULL AND origin IS NOT NULL ORDER BY pos', i), bad: unknown[] = [];
   for (const m of left) { const twin = get<Media>('SELECT * FROM media WHERE origin = ? AND hash IS NOT NULL LIMIT 1', m.origin); if (twin) run('UPDATE media SET hash = ?, mime = ?, w = ?, h = ?, bytes = ?, palette = ? WHERE id = ?', twin.hash, twin.mime, twin.w, twin.h, twin.bytes, twin.palette, m.id); else await download(m).catch((e) => bad.push(e)); }
-  if (bad.length && tries < 4) throw bad[0];
+  readLater(user, i); if (bad.length && tries < 4) throw bad[0];
 }
 async function fetchInto(user: string, i: string, data: any, tries: number) {
   const it = item(i); if (!it || !it.url || it.deleted) return;
@@ -22,7 +24,7 @@ async function fetchInto(user: string, i: string, data: any, tries: number) {
       run('UPDATE items SET kind = ?, title = CASE WHEN ? THEN title ELSE ? END, author = ?, body = CASE WHEN ? THEN body ELSE ? END, url = ?, source = ?, dedupe = ?, data = ?, state = ? WHERE id = ?', cat?.type === 'books' && d.kind !== 'post' ? 'book' : cat?.type === 'persons' && d.kind !== 'post' ? 'person' : kind, data.keep && it.title ? 1 : 0, d.title, d.author, data.keep && d.kind !== 'post' && it.body ? 1 : 0, d.body, d.url, d.source, d.dedupe, JSON.stringify(d.data), 'ready', i);
       run('DELETE FROM media WHERE item = ?', i); attach(i, d, data.images, !!cat?.rules.videos); index(i); addJob(user, data.keep ? 'cover' : 'media', i); if (!data.keep) settle(user, i, data.split);
     });
-  } catch (e) { if (tries >= 4) run("UPDATE items SET state = 'ready' WHERE id = ?", i); throw e; }
+  } catch (e) { if (tries >= 4) run("UPDATE items SET state = 'ready', data = json_set(data, '$.blocked', json('true')) WHERE id = ?", i); throw e; }
 }
 work('media', pictures); work('cover', pictures);
 work('fetch', ({ user, item: i, data, tries }) => fetchInto(user, i, data, tries));
@@ -39,3 +41,27 @@ work('person', async ({ user, item: i }) => {
   if (!it.body) run('UPDATE items SET body = ? WHERE id = ?', p.about, i); if (!it.url) { const key = dedupeOf(p.url); if (!existing(user, key)) run('UPDATE items SET url = ?, source = ?, dedupe = ? WHERE id = ?', p.url, 'wikipedia.org', key, i); }
   if (p.portrait && !get('SELECT 1 FROM media WHERE item = ?', i)) { addMedia(i, 0, 'image', p.portrait, `Portrait of ${it.title}`); addJob(user, 'media', i); } run('UPDATE items SET updated = ? WHERE id = ?', Date.now(), i); index(i);
 });
+/** Words printed in the pictures: searchable, and a title where there is none yet. */
+work('ocr', async ({ user, item: i, tries }) => {
+  const it = item(i), cat = it && categoryOf(user, it.category); if (!it || it.deleted || !cat?.rules.ocr) return;
+  const left = all<Media>("SELECT * FROM media WHERE item = ? AND kind = 'image' AND part = '' AND hash IS NOT NULL AND words IS NULL ORDER BY pos", i);
+  for (const m of left) {
+    const rows = await readWords(filePath(m.hash!, m.mime!)).catch((e) => { if (tries < 2) throw e; return []; }); if (!item(i)) return;
+    if (m === left[0] && !item(i)!.title && it.kind !== 'post' && it.kind !== 'person') await name(user, i, cat.rules.lookup !== false, rows, tries);
+    run('UPDATE media SET words = ? WHERE id = ?', rows.filter((r) => r.sure >= 70).map((r) => r.text).join('\n').slice(0, 6000), m.id); index(i);
+  }
+  run('UPDATE items SET updated = ? WHERE id = ?', Date.now(), i);
+});
+const title = (i: string, t: string) => run("UPDATE items SET title = ? WHERE id = ? AND title = ''", t.slice(0, 200), i).changes > 0;
+async function name(user: string, i: string, look: boolean, rows: Awaited<ReturnType<typeof readWords>>, tries: number) {
+  const head = calm(headline(rows, 90), true), many = head.split(' ').length > 1; if (item(i)!.kind !== 'book') { if (many || head.length > 4) title(i, head); return; }
+  /* The largest words on a book are as often the author as the title, so ask who wrote what. */
+  const { book, writers } = look ? await findCover(rows, head).catch((e) => { if (tries < 3) throw e; return { book: null, writers: [] }; }) : { book: null, writers: [] as string[] };
+  if (book) { if (!title(i, book.title)) return; fill(i, 'Open Library', { author: book.author, year: book.year }); }
+  else {
+    const by = writers.filter((w) => /^\p{Lu}/u.test(w) && w.split(' ').length < 5).slice(0, 2), low = (s: string) => s.toLowerCase().match(/\p{L}+/gu) ?? [], names = new Set(by.flatMap(low));
+    if (by.length) fill(i, 'Cover', { author: by.join(' and ') });
+    if (many && !low(head).every((w) => names.has(w)) && title(i, head)) settle(user, i);
+  }
+  run('UPDATE items SET author = ? WHERE id = ?', json<any>(item(i)!.fields, {}).author?.v ?? '', i);
+}
