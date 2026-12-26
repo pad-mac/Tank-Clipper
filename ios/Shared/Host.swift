@@ -83,7 +83,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         #if DEBUG
         web.isInspectable = true
         #endif
-        view.addSubview(web); overrideUserInterfaceStyle = [1: .light, 2: .dark][UserDefaults.standard.integer(forKey: "tone")] ?? .unspecified; start()
+        view.addSubview(web); overrideUserInterfaceStyle = UIUserInterfaceStyle(rawValue: UserDefaults.standard.object(forKey: "tone") as? Int ?? 2) ?? .dark; start()
     }
     func start() { loaded = false; web.load(URLRequest(url: URL(string: "\(Files.scheme)://app/index.html")!)) }
     func open(_ link: String) { guard loaded, let d = try? JSONEncoder().encode([link]), let s = String(data: d, encoding: .utf8) else { waiting = link; return }; web.evaluateJavaScript("window.tankOpen && window.tankOpen(...\(s))") }
