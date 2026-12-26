@@ -12,7 +12,8 @@ import { addCategory, all, get, id, json, run, TYPES, tx, type CategoryType } fr
 import { keepFont, ownFont } from './fonts.ts';
 import * as imp from './imports.ts';
 import * as it from './items.ts';
-import { download, filePath, intake, mediaRow, SIZES, thumb } from './media.ts';
+import { download, filePath, intake, mediaRow, setMedia, SIZES, thumb } from './media.ts';
+import type { Given } from './sources/web.ts';
 import './work.ts';
 
 const { Bad } = it;
@@ -20,6 +21,9 @@ const num = (v: unknown, or: number, max = 1e9) => { const n = Number(v); return
 const now = (v: unknown) => { const n = Number(v), t = Date.now(); return Number.isFinite(n) && Math.abs(n - t) < 26 * 3_600_000 ? n : t; };
 const named = (v: unknown) => { const n = String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 80); if (!n) throw new Bad('Give it a name'); return n; };
 const PREFS: Record<string, (v: any) => boolean> = { tone: (v) => ['dark', 'light', 'system'].includes(v), font: (v) => ['selectric', 'source', 'own'].includes(v), size: (v) => typeof v === 'number' && v >= 80 && v <= 120, fontName: (v) => typeof v === 'string' && v.length < 120 };
+
+/** A page that Safari or the iPhone app read, for a link this server was asked about. */
+const given = (g: any): Given | undefined => { if (!g || typeof g.html !== 'string' || !['safari', 'phone'].includes(g.how) || !URL.canParse(String(g.url)) || !/^https?:/.test(g.url)) return undefined; const s = Number(g.status); return { url: String(g.url).slice(0, 4000), html: g.html.slice(0, 4_000_000), how: g.how, ...(s >= 100 && s < 600 && { status: s }) }; };
 
 export async function build() {
   const app = Fastify({ trustProxy: true, bodyLimit: 8_000_000, logger: process.env.NODE_ENV === 'test' ? false : { level: process.env.TANK_LOG || 'warn' } });
@@ -55,9 +59,9 @@ export async function build() {
   // ---------- saving
   app.post('/api/preview', async (q) => {
     const u = me(q), url = it.cleanUrl(String(body(q).url ?? '')); const known = it.existing(u, it.dedupeOf(url));
-    let d: it.Draft; try { d = await it.draft(url); } catch (e: any) { if (e instanceof Bad) throw e; throw new Bad(e?.message && !/fetch failed|abort|ENOTFOUND|EAI/i.test(e.message) ? e.message : 'That page could not be reached. You can still save the link.', 502); }
-    const old = known ?? it.existing(u, d.dedupe), extra = old && it.cards([old])[0];
-    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, blocked: !!d.data.blocked, shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
+    let d: it.Draft; try { d = await it.draft(u, url, given(body(q).page)); } catch (e: any) { if (e instanceof Bad) throw e; throw new Bad(e?.message && !/fetch failed|abort|ENOTFOUND|EAI/i.test(e.message) ? e.message : 'That page could not be reached. You can still save the link.', 502); }
+    const old = known ?? it.existing(u, d.dedupe), extra = old && it.cards([old])[0], site = d.source;
+    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, blocked: !!d.data.blocked, why: d.data.blocked ? it.why(d.data.why, site) : undefined, mends: !!old && !d.data.blocked && it.lacking(old), shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
   });
   app.post('/api/uploads', async (q) => {
     me(q); const out: any[] = [];
@@ -75,7 +79,12 @@ export async function build() {
   app.get('/api/items/:id/near', async (q) => ({ items: it.near(me(q), p(q)) }));
   app.patch('/api/items/:id', async (q) => { const u = me(q); it.update(u, p(q), body(q)); return it.detail(u, p(q)); });
   app.post('/api/items/:id/split', async (q) => ({ books: it.split(me(q), p(q)) }));
-  app.post('/api/items/:id/reread', async (q) => { const u = me(q); return { ...(await it.reread(u, p(q))), item: it.detail(u, p(q)) }; });
+  app.post('/api/items/:id/reread', async (q) => { const u = me(q), g = given(body(q).page), r = await it.reread(u, p(q), g); if (g && !r.read) it.tried(u, p(q), 'help'); return { ...r, item: it.detail(u, p(q)) }; });
+  /* Your own devices may be let in where this server is not. They ask what is missing and bring it here. */
+  app.get('/api/wanted', async (q) => it.wanted(me(q)));
+  app.post('/api/wanted/:id/missed', async (q) => { it.tried(me(q), p(q), body(q).k === 'seek' ? 'seek' : 'help'); return {}; });
+  app.post('/api/media/:id', async (q) => { const u = me(q), m = mediaRow(u, p(q)); if (!m) throw new Bad('Not found', 404); if (m.hash) return {}; const f = await q.file({ limits: { fileSize: 60_000_000 } }); if (!f) throw new Bad('Choose a file'); try { setMedia(m.id, await intake(f.file, m.kind, f.mimetype)); } catch { it.tried(u, m.item, 'seek'); throw new Bad('That is not a picture Tank can keep'); } it.index(m.item); it.readLater(u, m.item); return {}; });
+  app.get('/api/reads', async (q) => ({ reads: it.reads(me(q)) }));
   app.post('/api/items/:id/raise', async (q) => { const u = me(q), i = get<it.Item>('SELECT * FROM items WHERE id = ? AND user = ?', p(q), u); if (!i) throw new Bad('Not found', 404); it.raise(i); return {}; });
   app.get('/api/trash', async (q) => ({ items: it.cards(all<it.Item>('SELECT * FROM items WHERE user = ? AND deleted IS NOT NULL ORDER BY deleted DESC LIMIT 300', me(q))) }));
   app.delete('/api/trash', async (q) => ({ removed: it.emptyTrash(me(q), true) }));

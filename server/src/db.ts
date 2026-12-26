@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { DATA, makeDirs } from './config.ts';
 import { calm } from './words.ts';
+import { hollow, isCheck, nameFrom } from './sources/web.ts';
 
 export const id = () => randomBytes(9).toString('base64url').replace(/[-_]/g, 'x');
 
@@ -52,6 +53,11 @@ CREATE VIRTUAL TABLE search USING fts5(title, author, body, extra, tokenize = "u
      items.mine: what you typed yourself, so nothing Tank finds replaces it. '?' means saved before this was noted. */
   d.exec("ALTER TABLE media ADD COLUMN part TEXT NOT NULL DEFAULT ''; ALTER TABLE media ADD COLUMN words TEXT; ALTER TABLE items ADD COLUMN mine TEXT NOT NULL DEFAULT '?'");
   const put = d.prepare('UPDATE items SET title = ? WHERE id = ?'); for (const i of d.prepare("SELECT id, title FROM items WHERE source <> 'You' AND title <> '' AND title = upper(title)").all() as { id: string; title: string }[]) { const t = calm(i.title); if (t !== i.title) put.run(t, i.id); }
+}, (d) => {
+  /* How reading each link went, newest 500. Earlier entries that only hold a bot check are marked, so they can be read again. */
+  d.exec("CREATE TABLE reads (id INTEGER PRIMARY KEY, user TEXT NOT NULL, at INTEGER NOT NULL, url TEXT NOT NULL, how TEXT NOT NULL, result TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL)");
+  const put = d.prepare("UPDATE items SET title = ?, body = '', data = json_set(CASE WHEN json_valid(data) THEN data ELSE '{}' END, '$.blocked', json('true')) WHERE id = ?");
+  for (const i of d.prepare("SELECT id, title, body, url, source, mine FROM items WHERE kind = 'link' AND url IS NOT NULL AND note = '' AND NOT EXISTS (SELECT 1 FROM media WHERE item = items.id AND hash IS NOT NULL)").all() as any[]) if (!i.mine.split(',').includes('title') && (isCheck(i.title, i.body, false) || (!i.body && hollow(i.title, '', i.url)))) put.run(nameFrom(i.url) || i.source, i.id);
 }];
 
 export function open(file: string) {

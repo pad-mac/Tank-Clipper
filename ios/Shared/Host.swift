@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import WebKit
 
 struct SharedFile { let name: String; let type: String; let url: URL }
-struct SharedInput { var url: String?; var text: String?; var files: [SharedFile] = [] }
+struct SharedInput { var url: String?; var page: String?; var text: String?; var files: [SharedFile] = [] }
 
 /// Serves the bundled interface, and the pictures from your server through a cache on this device.
 final class Files: NSObject, WKURLSchemeHandler {
@@ -70,6 +70,24 @@ final class Files: NSObject, WKURLSchemeHandler {
     }
 }
 
+/// Reads a page or a picture from this iPhone when the server was turned away. Says honestly that it is Tank and keeps no cookies.
+enum Reader {
+    private static let net: URLSession = { let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 15; c.timeoutIntervalForResource = 40; c.httpAdditionalHeaders = ["User-Agent": "Tank/0.1 (self-hosted)"]; return URLSession(configuration: c) }()
+    static func read(_ url: URL, picture: Bool) async -> [String: Any]? {
+        guard ["http", "https"].contains(url.scheme) else { return nil }
+        /* iOS only allows encrypted connections, and nearly every site has one. */
+        var u = url; let here = ["127.0.0.1", "localhost"].contains(url.host ?? ""); if u.scheme == "http", !here, var c = URLComponents(url: u, resolvingAgainstBaseURL: false) { c.scheme = "https"; u = c.url ?? u }
+        var r = URLRequest(url: u); r.setValue(picture ? "image/webp,image/jpeg,image/png,image/*;q=0.8" : "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
+        guard let (tmp, res) = try? await net.download(for: r), let h = res as? HTTPURLResponse else { return nil }; defer { try? FileManager.default.removeItem(at: tmp) }
+        let size = ((try? FileManager.default.attributesOfItem(atPath: tmp.path))?[.size] as? Int) ?? 0; guard size < (picture ? 25_000_000 : 8_000_000), let d = try? Data(contentsOf: tmp) else { return nil }
+        let type = h.mimeType ?? ""; var o: [String: Any] = ["url": h.url?.absoluteString ?? url.absoluteString, "status": h.statusCode, "type": type]
+        if picture { guard h.statusCode == 200, type.hasPrefix("image/") else { return nil }; o["data"] = d.base64EncodedString(); return o }
+        guard type.contains("html") || type.contains("xml") else { return nil }
+        let named = h.textEncodingName.flatMap { n -> String.Encoding? in let c = CFStringConvertIANACharSetNameToEncoding(n as CFString); return c == kCFStringEncodingInvalidId ? nil : String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(c)) }
+        o["html"] = named.flatMap { String(data: d, encoding: $0) } ?? String(data: d, encoding: .utf8) ?? String(data: d, encoding: .isoLatin1) ?? ""; return o
+    }
+}
+
 /// The interface in a native frame. Used by the app and by the share menu.
 class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
     let files = Files(); private(set) var web: WKWebView!; var gather: Task<SharedInput, Never>?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
@@ -107,7 +125,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             if let i = await gather?.value {
                 files.input = i
                 var x: [String: Any] = ["files": i.files.enumerated().map { ["name": $1.name, "type": $1.type, "path": "/shared/\($0)"] }]
-                if let u = i.url { x["url"] = u }; if let t = i.text { x["text"] = t }; o["shared"] = x
+                if let u = i.url { x["url"] = u }; if let p = i.page { x["page"] = p }; if let t = i.text { x["text"] = t }; o["shared"] = x
             }
             answered = true; spinner.stopAnimating()
             return (o, nil)
@@ -127,6 +145,8 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             default: touch.impactOccurred(); touch.prepare()
             }
             return (true, nil)
+        case "fetch":
+            guard let s = b["url"] as? String, let u = URL(string: s), let got = await Reader.read(u, picture: b["picture"] as? Bool ?? false) else { return (nil, "Not reachable") }; return (got, nil)
         case "export":
             do { let f = try await files.export(b["path"] as? String ?? "/api/export"), a = UIActivityViewController(activityItems: [f], applicationActivities: nil); a.popoverPresentationController?.sourceView = view; a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1); present(a, animated: true); return (true, nil) } catch { return (nil, "The export did not come through") }
         default: return (nil, "Unknown")

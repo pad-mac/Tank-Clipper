@@ -19,6 +19,7 @@ It installs Docker, asks for your domain, gets a certificate and prints a link. 
 | `tank update` | get the newest version; goes back by itself if it does not start |
 | `tank export [file]` | save everything into one zip |
 | `tank restore <file>` | replace everything with an export |
+| `tank check <link>` | show what your server gets to see of a page |
 | `tank password` | choose a new password, signs out every device |
 
 Everything lives in `/opt/tank/data`.
@@ -47,7 +48,9 @@ For a regular copy, add a line like this to root's crontab and fetch the file fr
 
 - Posts from X are read through [FxEmbed](https://github.com/FxEmbed/FxEmbed), books through Open Library, people through Wikipedia. Those services see which link or name was looked up.
 - X shows a thread's replies only in part from outside. Tank keeps the 20 most liked comments and the author's own replies it can see, with their pictures.
-- Tank reads pages under its own name. Some sites only let browsers in; then the link is saved with a title made from the address. **Read again** in an entry's menu tries once more and keeps its place, notes and dates.
+- Tank reads pages under its own name and does not pretend to be a browser. Where a site offers an official address for other programs (YouTube, Vimeo, SoundCloud, Spotify, TikTok, Reddit, Flickr, Pinterest, Behance, The New York Times, The Met), it uses that too.
+- Some sites turn servers away. **Sharing from Safari** still works, because the share menu takes title, summary, artist and pictures from the page you have open. For links from other apps the iPhone tries by itself, also for older entries while Tank is open. **Read again** in an entry's menu keeps its place, notes and dates.
+- Settings, **Links and pages** shows how reading the last links went. `tank check <link>` shows what your server gets to see.
 - **Read words in pictures** is a rule per category, off by default. It runs on your server with [Tesseract](https://github.com/naptha/tesseract.js) (English and German), one picture after another, after saving. Clear print works well, drawn lettering does not. For books, a title is only taken when Open Library knows a book by that name and author, or when it stands out clearly.
 - Titles Tank finds in capitals become title case. What you type stays as you typed it.
 - Raindrop imports with a test token, Eagle by choosing the library folder in a browser on your computer. Both keep their dates.

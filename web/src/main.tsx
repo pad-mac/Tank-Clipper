@@ -1,13 +1,13 @@
 import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { ask, buzz, connect, Failed, native, onSignedOut, server, shared, token, type Card } from './api.ts';
+import { ask, buzz, connect, Failed, help, native, onSignedOut, server, shared, token, type Card } from './api.ts';
 import { Door, onDoor } from './screens/door.tsx';
 import { Inspector, Item } from './screens/item.tsx';
 import { Category, Current, Index, Rules, Search, Trash } from './screens/lists.tsx';
 import { Add, EditPlace, onAdd, onEdit, sharedInput } from './screens/picker.tsx';
-import { Export, Import, Look, Settings } from './screens/settings.tsx';
+import { Export, Import, Look, Reads, Settings } from './screens/settings.tsx';
 import { Surface } from './screens/surface.tsx';
-import { go, home, loadHome, n, syncOffline, useHome, useRoute, useWide } from './state.ts';
+import { go, home, loadHome, n, syncOffline, touch, useHome, useRoute, useWide } from './state.ts';
 import './style.css';
 import { Circ, Empty, Flow, Ic, Se, Toast } from './ui.tsx';
 
@@ -24,7 +24,7 @@ function App() {
   useEffect(() => { if (a === 'add') { const q = new URLSearchParams(r.split('?')[1] ?? ''); setGiven({ url: q.get('url') ?? undefined, text: q.get('text') ?? undefined }); came.current = true; go('/', true); } else if (came.current) came.current = false; else { setGiven(null); setEdit(''); } }, [r]);
   /* On a computer: paste or drop anything, anywhere. */
   useEffect(() => { const busy = (t: EventTarget | null) => (t as HTMLElement)?.closest?.('input, textarea, [role=dialog]'), p = (e: ClipboardEvent) => { if (busy(e.target) || document.querySelector('[role=dialog]')) return; const files = [...(e.clipboardData?.files ?? [])], text = e.clipboardData?.getData('text').trim(); if (files.length) setGiven({ files }); else if (text) setGiven({ text }); }, o = (e: DragEvent) => { if (e.dataTransfer?.types.some((t) => t === 'Files' || t === 'text/uri-list')) e.preventDefault(); }, d = (e: DragEvent) => { if (busy(e.target)) return; const files = [...(e.dataTransfer?.files ?? [])], url = e.dataTransfer?.getData('text/uri-list'); if (!files.length && !url) return; e.preventDefault(); setGiven(files.length ? { files } : { url }); }; addEventListener('paste', p); addEventListener('dragover', o); addEventListener('drop', d); return () => { removeEventListener('paste', p); removeEventListener('dragover', o); removeEventListener('drop', d); }; }, []);
-  const page = top ? null : a === 'index' ? <Index /> : a === 'c' && c === 'rules' ? <Rules key={b} id={b} /> : a === 'c' ? <Category key={b} id={b} /> : a === 'u' ? <Current key={b} id={b} /> : a === 'i' ? <Item key={b} id={b} /> : find ? <Search /> : a === 'settings' ? <Settings /> : a === 'look' ? <Look /> : a === 'export' ? <Export /> : a === 'import' ? <Import /> : a === 'trash' ? <Trash /> : null, foot = top || find || list || a === 'i';
+  const page = top ? null : a === 'index' ? <Index /> : a === 'c' && c === 'rules' ? <Rules key={b} id={b} /> : a === 'c' ? <Category key={b} id={b} /> : a === 'u' ? <Current key={b} id={b} /> : a === 'i' ? <Item key={b} id={b} /> : find ? <Search /> : a === 'settings' ? <Settings /> : a === 'look' ? <Look /> : a === 'export' ? <Export /> : a === 'import' ? <Import /> : a === 'reads' ? <Reads /> : a === 'trash' ? <Trash /> : null, foot = top || find || list || a === 'i';
   return <div class="shell">{wide && <Side r={r} open={() => setGiven({})} />}<main class="mainpart"><Surface away={!top} on={wide ? (i) => (sel?.id === i.id ? go(`/i/${i.id}`) : setSel(i)) : undefined} picked={wide ? sel?.id : undefined} first={(i) => setSel((s) => s ?? i)} />{page}
     {foot && !(a === 'c' && c) && <div class="foot"><nav aria-label="Main"><a href="#/" aria-label="Surface" {...(top && { 'aria-current': 'page' })}><Ic n="surface" /></a><a href="#/index" aria-label="Categories and currents" {...(list && { 'aria-current': 'page' })}><Ic n="index" /></a><a href="#/search" aria-label="Search" {...(find && { 'aria-current': 'page' })}><Ic n="search" /></a></nav><button type="button" class="add" aria-label="Add" onClick={() => setGiven({})}><Ic n="plus" s={24} /></button></div>}</main>
     {wide && top && sel && <Inspector id={sel.id} />}{given && <Add given={given} close={() => setGiven(null)} />}{edit && <EditPlace id={edit} close={() => setEdit('')} />}</div>;
@@ -37,8 +37,8 @@ function Share() {
 }
 function Root() {
   const [s, set] = useState<'wait' | 'door' | 'in' | string>('wait'), share = !!shared;
-  const start = () => { if (native && (!server || !token)) return set('door'); loadHome().then(() => { set('in'); if (!share) void syncOffline(); }, (e) => set(e instanceof Failed && e.status === 401 ? 'door' : e.message)); };
-  useEffect(() => { onSignedOut(() => set('door')); onDoor(() => set('door')); start(); const f = () => { if (!document.hidden && home) void syncOffline(); }; document.addEventListener('visibilitychange', f); (window as any).tankOpen = (url: string) => { location.hash = `/add?url=${encodeURIComponent(url)}`; }; return () => document.removeEventListener('visibilitychange', f); }, []);
+  const start = () => { if (native && (!server || !token)) return set('door'); loadHome().then(() => { set('in'); if (!share) { void syncOffline(); setTimeout(() => void help(touch), 4000); } }, (e) => set(e instanceof Failed && e.status === 401 ? 'door' : e.message)); };
+  useEffect(() => { onSignedOut(() => set('door')); onDoor(() => set('door')); start(); const f = () => { if (!document.hidden && home) { void syncOffline(); if (!share) void help(touch); } }; document.addEventListener('visibilitychange', f); (window as any).tankOpen = (url: string) => { location.hash = `/add?url=${encodeURIComponent(url)}`; }; return () => document.removeEventListener('visibilitychange', f); }, []);
   const body = s === 'wait' ? null : s === 'door' ? <Door open={start} share={share} /> : s === 'in' && home ? share ? <Share /> : <App /> : s === 'in' ? null : <div class="shell" style="display:flex;align-items:center;justify-content:center"><Empty a="Tank cannot be reached" b={s}><button type="button" class="pill s" style="margin-top:12px" onClick={start}>Try again</button></Empty></div>;
   return <>{body}<Toast /></>;
 }

@@ -29,7 +29,7 @@ targets:
   TankShare:
     type: app-extension
     platform: iOS
-    sources: [Share, Shared, { path: Web, type: folder, buildPhase: resources }]
+    sources: [{ path: Share, excludes: [Page.js] }, { path: Share/Page.js, buildPhase: resources }, Shared, { path: Web, type: folder, buildPhase: resources }]
     settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: app.tank.clipper.share } }
     entitlements: { path: Share/TankShare.entitlements, properties: { com.apple.security.application-groups: [group.app.tank.shared] } }
     info:
@@ -42,7 +42,7 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareController
-          NSExtensionAttributes: { NSExtensionActivationRule: { NSExtensionActivationSupportsWebURLWithMaxCount: 1, NSExtensionActivationSupportsWebPageWithMaxCount: 1, NSExtensionActivationSupportsText: true, NSExtensionActivationSupportsImageWithMaxCount: 40, NSExtensionActivationSupportsMovieWithMaxCount: 5 } }
+          NSExtensionAttributes: { NSExtensionJavaScriptPreprocessingFile: Page, NSExtensionActivationRule: { NSExtensionActivationSupportsWebURLWithMaxCount: 1, NSExtensionActivationSupportsWebPageWithMaxCount: 1, NSExtensionActivationSupportsText: true, NSExtensionActivationSupportsImageWithMaxCount: 40, NSExtensionActivationSupportsMovieWithMaxCount: 5 } }
   TankUITests:
     type: bundle.ui-testing
     platform: iOS

@@ -63,12 +63,13 @@ jobs:
       - name: Try it in a simulator
         timeout-minutes: 25
         run: |
-          (cd server && TANK_DATA=/tmp/tank PORT=8099 TANK_LOG=info nohup sh -c 'node src/main.ts; echo "ENDED $?"' > /tmp/server.log 2>&1 &) ; sleep 3; node .github/scripts/seed.mjs http://127.0.0.1:8099
+          (nohup node .github/scripts/shut.mjs > /tmp/shut.log 2>&1 &) ; (cd server && TANK_DATA=/tmp/tank PORT=8099 TANK_LOG=info TANK_ALLOW_LOCAL=1 nohup sh -c 'node src/main.ts; echo "ENDED $?"' > /tmp/server.log 2>&1 &) ; sleep 3; node .github/scripts/seed.mjs http://127.0.0.1:8099
           curl -s -X POST 127.0.0.1:8099/api/login -H 'content-type: application/json' -H 'origin: http://127.0.0.1:8099' -d '{"password":"correct horse"}' | sed 's/.*"token":"\([^"]*\)".*/\1/' > /tmp/t
           curl -s -m 60 -w ' took %{time_total}\n' 127.0.0.1:8099/api/preview -H "authorization: Bearer $(cat /tmp/t)" -H 'content-type: application/json' -d '{"url":"https://example.com/"}'
           cd ios; export TEST_RUNNER_TANK_SERVER=http://127.0.0.1:8099
           set +e; xcodebuild test -project Tank.xcodeproj -scheme Tank -destination 'platform=iOS Simulator,name=iPhone 16 Pro' -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?
           grep -E "error:|passed|failed|\*\* TEST|^BUTTONS|^CELLS|^PICKER" /tmp/test.log | cut -c1-3000 | head -40; xcrun simctl list devices booted; xcrun xcresulttool export attachments --path out.xcresult --output-path shots; ls shots | head -50; grep -E '^SERVER' /tmp/test.log
+          echo SHUT; cat /tmp/shut.log; curl -s 127.0.0.1:8099/api/reads -H "authorization: Bearer $(cat /tmp/t)" | head -c 3000; echo
           grep -vE '/media/|OPTIONS' /tmp/server.log | cut -c1-260 | tail -120; ls -t ~/Library/Logs/DiagnosticReports | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/*{node,Tank}* 2>/dev/null | head -2); do head -c 6000 "$f"; done
           xcrun simctl spawn booted log show --last 6m --style compact --predicate 'process CONTAINS "TankShare" AND (messageType == error OR messageType == fault)' 2>/dev/null | tail -30 | cut -c1-300
           exit $R

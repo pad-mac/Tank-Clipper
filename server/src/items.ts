@@ -4,13 +4,13 @@ import { all, get, id, json, run, tx, type CategoryType, type Rules } from './db
 import { addJob } from './jobs.ts';
 import { addMedia, setMedia, sweep, type intake, type Media } from './media.ts';
 import { readX, under, xId, type Comment, type Post, type Shot } from './sources/x.ts';
-import { isCheck, nameFrom, readPage, site, tidy } from './sources/web.ts';
+import { isCheck, nameFrom, readPage, site, tidy, type Given, type Why } from './sources/web.ts';
 import { calm } from './words.ts';
 
 export type Item = { n: number; id: string; user: string; kind: string; title: string; author: string; body: string; url: string | null; source: string; dedupe: string | null; category: string | null; priority: number; data: string; fields: string; note: string; state: string; saved: number; surfaced: number; updated: number; deleted: number | null; mine: string };
 export class Bad extends Error { status: number; constructor(m: string, status = 400) { super(m); this.status = status; } }
 
-export type Draft = { id: string; url: string; kind: 'post' | 'image' | 'link'; title: string; author: string; body: string; source: string; dedupe: string; shots: Shot[]; data: any; at: number };
+export type Draft = { id: string; url: string; kind: 'post' | 'image' | 'link'; title: string; author: string; body: string; source: string; dedupe: string; asked: string; shots: Shot[]; data: any; at: number };
 const drafts = new Map<string, Draft>();
 export const uploads = new Map<string, { file: Awaited<ReturnType<typeof intake>>; kind: 'image' | 'video'; name: string; at: number }>();
 setInterval(() => { const old = Date.now() - 6 * 3_600_000; for (const m of [drafts, uploads]) for (const [k, v] of m) if (v.at < old) m.delete(k); }, 600_000).unref();
@@ -22,16 +22,27 @@ export function cleanUrl(raw: string) {
 }
 export const dedupeOf = (url: string) => { const x = xId(url); return x ? 'x:' + x : 'u:' + tidy(url); };
 
-export async function draft(raw: string): Promise<Draft> {
-  const url = cleanUrl(raw), x = xId(url); let d: Draft;
+/** Keeps how it went, so a failure can be explained later. */
+function noted(user: string, url: string, how: string, result: string, detail: string, from: number) { run('INSERT INTO reads (user, at, url, how, result, detail, ms) VALUES (?,?,?,?,?,?,?)', user, Date.now(), url.slice(0, 2000), how, result, detail.slice(0, 300), Date.now() - from); run('DELETE FROM reads WHERE id <= (SELECT max(id) FROM reads) - 500'); }
+export const reads = (user: string) => all<{ at: number; url: string; how: string; result: string; detail: string; ms: number }>('SELECT at, url, how, result, detail, ms FROM reads WHERE user = ? ORDER BY id DESC LIMIT 60', user).map((r) => ({ ...r, site: site(r.url) }));
+/** In words, why a page could not be read. */
+export const why = (w: Why | undefined, at: string) => ({ busy: `${at} asked Tank to slow down. Try again later.`, down: `${at} has trouble answering right now`, empty: `${at} showed Tank an empty page`, check: `${at} only lets people in, not Tank`, refused: `${at} turned Tank away` })[w ?? 'refused'];
+
+export async function draft(user: string, raw: string, given?: Given): Promise<Draft> {
+  const from = Date.now(), url = cleanUrl(raw);
+  try { const d = await look(url, given); noted(user, url, d.data.how ?? 'api', d.data.why ?? 'read', d.data.why ? '' : d.title, from); delete d.data.how; return d; }
+  catch (e: any) { noted(user, url, given?.how ?? (xId(url) ? 'api' : 'server'), 'failed', [e?.message, e?.cause?.code ?? e?.cause?.message].filter(Boolean).join(', '), from); throw e; }
+}
+async function look(url: string, given?: Given): Promise<Draft> {
+  const x = xId(url); let d: Draft;
   if (x) {
     const t = await readX(x), slim = (p: Post) => ({ id: p.id, text: p.text, at: p.at, likes: p.likes, n: p.media.length, ...(p.quote && { quote: { name: p.quote.name, handle: p.quote.handle, text: p.quote.text, url: p.quote.url } }), ...(p.card && { card: p.card }) });
     const shots: Shot[] = [], posts = t.posts.map((p) => { const s = slim(p) as any; s.shots = p.media.map((m) => shots.push(m) - 1); if (p.quote?.media.length) s.quote.shots = p.quote.media.map((m) => shots.push(m) - 1); delete s.n; return s; });
-    d = { id: randomUUID(), url: t.posts[0].url, kind: 'post', title: calm(firstLine(t.posts[0].text)) || `Post by ${t.name}`, author: t.name, body: t.posts.map((p) => p.text).join('\n\n'), source: 'x.com', dedupe: 'x:' + t.posts[0].id, shots, at: Date.now(),
+    d = { id: randomUUID(), url: t.posts[0].url, kind: 'post', title: calm(firstLine(t.posts[0].text)) || `Post by ${t.name}`, author: t.name, body: t.posts.map((p) => p.text).join('\n\n'), source: 'x.com', dedupe: 'x:' + t.posts[0].id, asked: dedupeOf(url), shots, at: Date.now(),
       data: { handle: t.handle, likes: t.likes, reposts: t.reposts, at: t.at, posts, comments: t.comments.map((c: Comment) => ({ id: c.id, name: c.name, handle: c.handle, text: c.text, likes: c.likes, at: c.at, ...(c.reply && { reply: c.reply }), ...(c.media.length && { shots: under(c.media) }) })) } };
   } else {
-    const p = await readPage(url);
-    d = { id: randomUUID(), url: p.url, kind: p.kind, title: p.title, author: p.author, body: p.text, source: p.site, dedupe: 'u:' + tidy(p.url), shots: p.images, data: { site: p.site, ...(p.blocked && { blocked: true }) }, at: Date.now() };
+    const p = await readPage(url, given);
+    d = { id: randomUUID(), url: p.url, kind: p.kind, title: p.title, author: p.author, body: p.text, source: p.site, dedupe: 'u:' + tidy(p.url), asked: dedupeOf(url), shots: p.images, data: { site: p.site, how: p.how, ...(p.blocked && { blocked: true, why: p.why }) }, at: Date.now() };
   }
   drafts.set(d.id, d); return d;
 }
@@ -116,8 +127,8 @@ export function save(user: string, s: Save) {
     let item: string;
     const d = s.draft ? drafts.get(s.draft) : undefined, files = (s.uploads ?? []).map((u) => uploads.get(u)).filter((u) => !!u);
     if (d || s.url) {
-      const url = d?.url ?? cleanUrl(s.url!), key = d?.dedupe ?? dedupeOf(url), old = existing(user, key);
-      if (old) { raise(old, currents); if (cat && !old.category) run('UPDATE items SET category = ? WHERE id = ?', cat.id, old.id); return { id: old.id, raised: true }; }
+      const url = d?.url ?? cleanUrl(s.url!), key = d?.dedupe ?? dedupeOf(url), old = existing(user, key) ?? (d && existing(user, d.asked));
+      if (old) { raise(old, currents); if (cat && !old.category) run('UPDATE items SET category = ? WHERE id = ?', cat.id, old.id); if (d && !d.data.blocked && lacking(old)) { drafts.delete(d.id); mend(user, old.id, d, s.images); } return { id: old.id, raised: true }; }
       if (d) {
         item = insert(user, { ...base, kind: shape(d.kind, cat?.type), title: s.title || (d.kind === 'post' && cat?.type === 'persons' ? d.author : d.title), author: d.author, body: d.body, url, source: d.source, dedupe: key, data: d.data, mine: s.title ? 'title' : '' });
         attach(item, d, s.images, !!cat?.rules.videos); drafts.delete(d.id); if (get('SELECT 1 FROM media WHERE item = ?', item)) addJob(user, 'media', item);
@@ -147,15 +158,22 @@ export function settle(user: string, item: string, doSplit?: boolean) {
   }
   if (cat.rules.lookup && i.title && (i.kind === 'book' || i.kind === 'person')) addJob(user, i.kind, item);
 }
+/** Saved while the page could not be read. */
+export const lacking = (i: Item) => !!json<any>(i.data, {}).blocked || (i.kind !== 'post' && isCheck(i.title, i.body, false));
 /** Look at the page again. Place, notes, dates and whatever you typed stay as they are, and nothing saved is lost when it has gone from the web. */
-export async function reread(user: string, item: string): Promise<{ read: boolean; why?: string }> {
+export async function reread(user: string, item: string, given?: Given): Promise<{ read: boolean; why?: string }> {
+  const at = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!at) throw new Bad('Not found', 404);
+  if (!at.url || !at.dedupe) throw new Bad('There is no page behind this'); if (at.state === 'fetching') throw new Bad('Tank is still fetching this page');
+  let d: Draft; try { d = await draft(user, at.url, given); } catch (e: any) { return { read: false, why: /answered|X does not/.test(e?.message) ? e.message : `${site(at.url)} could not be reached` }; } drafts.delete(d.id);
+  return mend(user, item, d);
+}
+/** Fills an entry with what was found just now. */
+function mend(user: string, item: string, d: Draft, picked?: number[]): { read: boolean; why?: string } {
   const find = () => { const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) throw new Bad('Not found', 404); return i; };
-  const at = find(); if (!at.url || !at.dedupe) throw new Bad('There is no page behind this'); if (at.state === 'fetching') throw new Bad('Tank is still fetching this page');
-  let d: Draft; try { d = await draft(at.url); } catch (e: any) { return { read: false, why: /answered|X does not/.test(e?.message) ? e.message : `${site(at.url)} could not be reached` }; } drafts.delete(d.id);
   return tx(() => {
-    const i = find(), was = json<any>(i.data, {}), mine = new Set(i.mine.split(',')), post = d.kind === 'post', check = isCheck(i.title, i.body, false), poor = !i.title || check || !!was.blocked || i.title === i.source;
+    const i = find(), was = json<any>(i.data, {}), mine = new Set(i.mine.split(',')), post = d.kind === 'post', check = isCheck(i.title, i.body, false), poor = !i.title || check || !!was.blocked || i.title === i.source; delete was.help;
     const own = (k: 'title' | 'body') => mine.has(k) || (mine.has('?') && !!i[k] && !poor), named = ['book', 'person'].includes(i.kind) && !poor;
-    if (d.data.blocked) { if (check && !mine.has('title')) run("UPDATE items SET title = ?, body = '', data = ?, updated = ? WHERE id = ?", d.title, JSON.stringify({ ...was, blocked: true }), Date.now(), item); index(item); return { read: false, why: `${i.source || site(at.url!)} only lets people in, not Tank` }; }
+    if (d.data.blocked) { if (check && !mine.has('title')) run("UPDATE items SET title = ?, body = '', data = ?, updated = ? WHERE id = ?", d.title, JSON.stringify({ ...was, blocked: true, why: d.data.why }), Date.now(), item); else if (was.blocked) run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...was, why: d.data.why }), item); index(item); return { read: false, why: why(d.data.why, site(i.url!)) }; }
     const old = all<Media>('SELECT * FROM media WHERE item = ?', item), had = new Set(old.map((m) => m.origin)), title = own('title') || named ? i.title : d.title || i.title, body = !post && own('body') ? i.body : d.body || i.body;
     run("UPDATE items SET kind = ?, title = ?, body = ?, author = ?, state = 'ready', updated = ? WHERE id = ?", ['book', 'person'].includes(i.kind) ? i.kind : d.kind, title, body, named ? i.author || d.author : d.author || i.author, Date.now(), item);
     const cat = categoryOf(user, i.category);
@@ -166,11 +184,20 @@ export async function reread(user: string, item: string): Promise<{ read: boolea
       attach(item, d, [...pick], !!cat?.rules.videos); const data = json<any>(find().data, {}), ids = new Set(data.posts.map((p: any) => p.id)); data.posts = [...data.posts, ...(was.posts ?? []).filter((p: any) => !ids.has(p.id))].sort((a: any, b: any) => a.at - b.at);
       const c: any[] = data.comments ?? [], have = new Set(c.map((x) => x.id)); for (const x of was.comments ?? []) { if (have.has(x.id)) continue; let k = x.reply ? c.findIndex((y) => y.id === x.reply) : -1; if (k < 0) c.push(x); else { while (c[k + 1]?.reply === x.reply) k++; c.splice(k + 1, 0, x); } } data.comments = c;
       run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify(data), item);
-    } else if (old.some((m) => m.hash)) run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...d.data, ...was, blocked: undefined }), item);
-    else { run('DELETE FROM media WHERE item = ?', item); attach(item, d, undefined, !!cat?.rules.videos); }
+    } else if (old.some((m) => m.hash)) run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...d.data, ...was, blocked: undefined, why: undefined }), item);
+    else { run('DELETE FROM media WHERE item = ?', item); attach(item, d, picked, !!cat?.rules.videos); }
     index(item); addJob(user, 'media', item); if (title !== i.title) settle(user, item); return { read: true };
   });
 }
+/** What this server could not fetch itself, for a device of yours that may get further. Each is tried three times at most, a day apart. */
+export function wanted(user: string) {
+  const day = Date.now() - 20 * 3_600_000, open = (h: any) => !h || (h[0] < 3 && h[1] < day);
+  const pages = all<Item>("SELECT * FROM items WHERE user = ? AND deleted IS NULL AND url IS NOT NULL AND dedupe IS NOT NULL AND kind <> 'post' AND state = 'ready' AND json_extract(data, '$.blocked') ORDER BY saved DESC LIMIT 200", user).filter((i) => open(json<any>(i.data, {}).help)).slice(0, 12).map((i) => ({ id: i.id, url: i.url! }));
+  const pics = all<Media & { data: string }>("SELECT m.*, i.data FROM media m JOIN items i ON i.id = m.item WHERE i.user = ? AND i.deleted IS NULL AND m.kind = 'image' AND m.hash IS NULL AND m.origin LIKE 'http%' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.item = i.id AND j.kind IN ('media', 'cover', 'fetch') AND j.tries < 2) ORDER BY i.saved DESC LIMIT 200", user).filter((m) => open(json<any>(m.data, {}).seek)).slice(0, 12).map((m) => ({ id: m.id, item: m.item, url: m.origin! }));
+  return { pages, pics };
+}
+/** Notes that a device tried, whatever came of it. */
+export function tried(user: string, item: string, k: 'help' | 'seek') { const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) return; const d = json<any>(i.data, {}); run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...d, [k]: [(d[k]?.[0] ?? 0) + 1, Date.now()] }), item); }
 export type Patch = { title?: string; author?: string; body?: string; note?: string; category?: string | null; priority?: number; currents?: string[]; fields?: Record<string, string>; deleted?: boolean };
 export function update(user: string, item: string, p: Patch) {
   const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) throw new Bad('Not found', 404);

@@ -16,7 +16,7 @@ async function pictures({ user, item: i, tries }: { user: string; item: string; 
 async function fetchInto(user: string, i: string, data: any, tries: number) {
   const it = item(i); if (!it || !it.url || it.deleted) return;
   try {
-    const d = await draft(it.url), old = existing(user, d.dedupe), cat = categoryOf(user, it.category);
+    const d = await draft(user, it.url), old = existing(user, d.dedupe), cat = categoryOf(user, it.category);
     /* The link turned out to be something you already have. */
     if (old && old.id !== i) { raise(old, all<{ current: string }>('SELECT current FROM item_currents WHERE item = ?', i).map((c) => c.current)); run('DELETE FROM search WHERE rowid = ?', it.n); run('DELETE FROM items WHERE id = ?', i); return; }
     tx(() => {

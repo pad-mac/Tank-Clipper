@@ -37,7 +37,7 @@ export async function makeExport(user: string, withMedia = true) {
     await db.backup(snap); const s = new Database(snap); let manifest: any; const files: { hash: string; mime: string; bytes: number }[] = [], missing: string[] = []; let marks: string[] = [];
     try {
       s.pragma('journal_mode = DELETE'); s.pragma('secure_delete = ON');
-      s.exec("DELETE FROM sessions; DELETE FROM passkeys; DELETE FROM jobs; UPDATE users SET pass = NULL; DELETE FROM settings WHERE key LIKE 'secret.%'"); s.exec('VACUUM');
+      s.exec("DELETE FROM sessions; DELETE FROM passkeys; DELETE FROM jobs; DELETE FROM reads; UPDATE users SET pass = NULL; DELETE FROM settings WHERE key LIKE 'secret.%'"); s.exec('VACUUM');
       if (withMedia) for (const m of s.prepare('SELECT DISTINCT hash, mime, bytes FROM media WHERE hash IS NOT NULL').all() as any[]) (existsSync(filePath(m.hash, m.mime)) ? files.push(m) : missing.push(m.hash));
       const cats = s.prepare('SELECT * FROM categories').all() as any[], curs = s.prepare('SELECT * FROM currents').all() as any[], cat = new Map(cats.map((c) => [c.id, c.name])), cur = new Map(curs.map((c) => [c.id, c.name]));
       const of = s.prepare('SELECT current FROM item_currents WHERE item = ?'), pics = s.prepare('SELECT kind, hash, mime, w, h, alt, origin, part, words FROM media WHERE item = ? ORDER BY pos'); let n = 0; marks = [];

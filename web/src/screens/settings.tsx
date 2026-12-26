@@ -10,7 +10,7 @@ export function Settings() {
   const out = async () => { await api('POST', '/api/logout').catch(() => {}); await kept.clear(); dropHome(); if (native) await ask('forget'); setSignedOut(); }, pk = !native && !!window.PublicKeyCredential;
   return <div class="screen"><div class="pad"><Bar to="/index" /><Se s={38} l={1.03} as="h1">Settings</Se>
     <div class="box"><Next a="Appearance" b={{ dark: 'Dark', light: 'Light grey', system: 'System' }[h.prefs.tone]} href="#/look" /></div>
-    <div class="col" style="gap:12px"><Head a="Your data" /><div class="box"><Next a="Export and restore" b={count(h.total, 'item')} href="#/export" /><Next a="Import" b="Raindrop, Eagle" href="#/import" /><Next a="Trash" b={n(h.trash)} href="#/trash" /></div></div>
+    <div class="col" style="gap:12px"><Head a="Your data" /><div class="box"><Next a="Export and restore" b={count(h.total, 'item')} href="#/export" /><Next a="Import" b="Raindrop, Eagle" href="#/import" /><Next a="Links and pages" b="What was read" href="#/reads" /><Next a="Trash" b={n(h.trash)} href="#/trash" /></div></div>
     <div class="col" style="gap:12px"><Head a="Signing in" /><div class="box"><Next a="Password" b="Change" on={() => setSheet('pass')} />{pk && <Next a="Face ID or passkey" b={dev.d?.passkeys.length ? count(dev.d.passkeys.length, 'key') : 'Off'} on={() => setSheet('keys')} />}{dev.d?.sessions.map((s) => <div class="line"><span class="col" style="gap:2px;min-width:0"><span class="cut">{s.label}</span><span class="tiny">{s.here ? 'This device' : `Last used ${day(s.seen)}`}</span></span>{!s.here && <button type="button" class="ghost" style="padding:0 14px" onClick={() => void api('DELETE', `/api/devices/${encodeURIComponent(s.id)}`).then(touch, oops)}>Sign out</button>}</div>)}<Next a="Sign out" on={() => setSheet('out')} /></div></div>
     <span class="tiny" style="line-height:1.5">Tank {h.version}{native && server ? `, connected to ${server.replace(/^https?:\/\//, '')}` : ''}</span></div>
     {sheet === 'pass' && <Pass close={() => setSheet('')} />}{sheet === 'out' && <Sure title="Sign out?" text="Everything stays on your server. Copies on this device are removed." act="Sign out" close={() => setSheet('')} go={() => void out()} />}
@@ -19,6 +19,17 @@ export function Settings() {
 function Pass({ close }: { close: () => void }) {
   const [a, setA] = useState(''), [b, setB] = useState('');
   return <Sheet close={close} title="Password"><form class="col" style="gap:14px" onSubmit={(e) => { e.preventDefault(); api('POST', '/api/password', { old: a, password: b }).then(() => { close(); say('Password changed. Other devices were signed out.'); touch(); }, oops); }}><label class="field"><span class="hide">Current password</span><input type="password" value={a} placeholder="Current password" autocomplete="current-password" onInput={(e) => setA(e.currentTarget.value)} /></label><label class="field"><span class="hide">New password</span><input type="password" value={b} placeholder="New password, 8 characters or more" autocomplete="new-password" onInput={(e) => setB(e.currentTarget.value)} /></label><button class="pill" disabled={!a || b.length < 8}>Change password</button></form></Sheet>;
+}
+
+type Read = { at: number; url: string; site: string; how: string; result: string; detail: string; ms: number };
+const WHO: Record<string, string> = { server: 'Your server', api: 'Its address for apps', safari: 'Safari', phone: 'Your iPhone' };
+const WENT: Record<string, string> = { read: 'read', check: 'asked whether a person is reading', refused: 'turned away', busy: 'asked to slow down', down: 'the site has trouble', empty: 'got an empty page', failed: 'not reached' };
+/** Why a link has no title or picture: every attempt, newest first. */
+export function Reads() {
+  const { d } = useLoad<{ reads: Read[] }>('/api/reads');
+  return <div class="screen"><div class="pad"><Bar to="/settings" /><div class="col" style="gap:8px"><Se s={38} l={1.05} as="h1">Links and pages</Se><span class="k2" style="line-height:1.45">How reading your last links went. When a site turns your server away, Tank tries from your iPhone. Sharing the page from Safari works best.</span></div>
+    {d && !d.reads.length && <p class="k2">Nothing read yet</p>}
+    {!!d?.reads.length && <div class="box">{d.reads.map((r) => <div class="line tall"><span class="col" style="gap:2px;min-width:0"><span class="cut">{r.result === 'read' && r.detail ? r.detail : r.url.replace(/^https?:\/\/(www\.)?/, '')}</span><span class="tiny" style="line-height:1.4">{WHO[r.how] ?? r.how}: {WENT[r.result] ?? r.result}{r.result === 'failed' && r.detail ? ` (${r.detail})` : ''}, {day(r.at)}</span></span></div>)}</div>}</div></div>;
 }
 
 export function Look() {

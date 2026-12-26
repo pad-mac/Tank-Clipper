@@ -8,10 +8,10 @@ export type Current = { id: string; name: string; offline: boolean; count: numbe
 export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; size: number; fontName: string };
 export type Home = { categories: Category[]; currents: Current[]; prefs: Prefs; total: number; trash: number; version: string };
 export type XPost = { id: string; text: string; at: number; likes: number; media?: string[]; video?: boolean; quote?: { name: string; handle: string; text: string; url: string; media?: string[] }; card?: { url: string; title: string; domain: string } };
-export type Detail = Omit<Card, 'media'> & { updated: number; body: string; url: string | null; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null; words: string | null })[]; page: boolean; busy: boolean; lines: string[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number; media?: string[] }[]; media?: string[]; blocked?: boolean } };
-export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; blocked?: boolean; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
+export type Detail = Omit<Card, 'media'> & { updated: number; body: string; url: string | null; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null; words: string | null })[]; page: boolean; busy: boolean; lines: string[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number; media?: string[] }[]; media?: string[]; blocked?: boolean; why?: string } };
+export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; blocked?: boolean; why?: string; mends?: boolean; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
 
-type Shared = { url?: string; text?: string; files?: { name: string; type: string; path: string }[] };
+type Shared = { url?: string; page?: string; text?: string; files?: { name: string; type: string; path: string }[] };
 type Bridge = { postMessage: (m: unknown) => Promise<any> };
 const bridge = (window as any).webkit?.messageHandlers?.tank as Bridge | undefined;
 /** Running inside the iPhone app or its share menu. */
@@ -47,6 +47,33 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
 export async function read<T = any>(path: string, key = path): Promise<T> {
   try { const d = await api<T>('GET', path); void kept.put([[key, d]]); return d; }
   catch (e) { if (e instanceof Failed && !e.status) { const c = await kept.get(key); if (c) return c as T; } throw e; }
+}
+/** A page as this device got to see it, for when the site turns the server away. */
+export type Page = { url: string; html: string; how: 'safari' | 'phone'; status?: number };
+/** Lets the iPhone read a page. Only what describes it is sent on. */
+export async function phone(url: string): Promise<Page | null> {
+  if (!native) return null; const r = await ask<{ url: string; html: string; status: number }>('fetch', { url }).catch(() => null); if (!r) return null;
+  const d = new DOMParser().parseFromString(r.html, 'text/html'); for (const x of d.querySelectorAll('script:not([type="application/ld+json"]), style, svg, iframe, template, link:not([rel=canonical])')) x.remove();
+  return { url: r.url, status: r.status, how: 'phone', html: d.documentElement.outerHTML.slice(0, 1_500_000) };
+}
+/** Reads the page of an entry again: the server first, then this iPhone. */
+export async function again(id: string, url: string | null) {
+  type R = { read: boolean; why?: string; item: Detail }; const a = await api<R>('POST', `/api/items/${id}/reread`); if (a.read || !url) return a;
+  const page = await phone(url); return page ? await api<R>('POST', `/api/items/${id}/reread`, { page }) : a;
+}
+let helping = false;
+/** Brings the server what it could not get itself. Runs quietly while the app is open, a few at a time. */
+export async function help(changed: () => void) {
+  if (!native || helping) return; helping = true; let n = 0; const rest = () => new Promise((r) => setTimeout(r, 1500));
+  try {
+    const w = await api<{ pages: { id: string; url: string }[]; pics: { id: string; item: string; url: string }[] }>('GET', '/api/wanted');
+    for (const p of w.pages) { const page = await phone(p.url); if (page) { if ((await api<{ read: boolean }>('POST', `/api/items/${p.id}/reread`, { page })).read) n++; } else await api('POST', `/api/wanted/${p.id}/missed`, { k: 'help' }); await rest(); }
+    for (const p of w.pics) {
+      const r = await ask<{ data: string; type: string }>('fetch', { url: p.url, picture: true }).catch(() => null);
+      if (r) { const f = new FormData(); f.append('file', new File([Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))], 'picture', { type: r.type })); await api('POST', `/api/media/${p.id}`, f).then(() => n++, () => {}); } else await api('POST', `/api/wanted/${p.item}/missed`, { k: 'seek' });
+      await rest();
+    }
+  } catch { /* next time */ } finally { helping = false; if (n) changed(); }
 }
 export const pic = (id: string, s: 's' | 'm' | 'o' = 'm') => `/media/${id}?s=${s}`;
 export const small = (u: string) => u.replace(/(pbs\.twimg\.com\/[^?]+)\?.*$/, '$1?name=small');

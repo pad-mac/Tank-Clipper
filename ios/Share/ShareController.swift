@@ -13,6 +13,11 @@ import UniformTypeIdentifiers
 
     private func collect() async -> SharedInput {
         var out = SharedInput(); let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? [], all = items.flatMap { $0.attachments ?? [] }
+        /* Safari hands over what Page.js found in the page you have open. */
+        for p in all where out.page == nil && p.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) {
+            guard let d = try? await p.loadItem(forTypeIdentifier: UTType.propertyList.identifier) as? NSDictionary, let r = d[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary, let u = r["url"] as? String, u.hasPrefix("http") else { continue }
+            out.url = u; if let h = r["html"] as? String, !h.isEmpty { out.page = h }
+        }
         for p in all where out.url == nil && p.hasItemConformingToTypeIdentifier(UTType.url.identifier) && !p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) { if let u = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, ["http", "https"].contains(u.scheme) { out.url = u.absoluteString } }
         for p in all where out.url == nil && out.text == nil && p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) { out.text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String }
         if out.url == nil, out.text == nil { out.text = items.compactMap { $0.attributedContentText?.string }.first { !$0.isEmpty } }

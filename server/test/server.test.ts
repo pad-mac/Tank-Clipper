@@ -36,7 +36,7 @@ const fake = createServer(async (q, r) => {
 });
 await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r)); origin = `http://127.0.0.1:${(fake.address() as any).port}`;
 Object.assign(process.env, { NODE_ENV: 'test', TANK_DATA: mkdtempSync(join(tmpdir(), 'tank-')), TANK_WEB: '/nonexistent', TANK_FX: origin + '/fx', TANK_RAINDROP: origin + '/rd', TANK_ALLOW_LOCAL: '1', TANK_SETUP_CODE: 'abcd-efgh' });
-const { build } = await import('../src/app.ts'), { idle, startJobs, stopJobs } = await import('../src/jobs.ts'), D = await import('../src/db.ts'), I = await import('../src/items.ts'), C = await import('../src/config.ts'), { calm } = await import('../src/words.ts'), { sleep } = await import('../src/ocr.ts');
+const { build } = await import('../src/app.ts'), { idle, startJobs, stopJobs } = await import('../src/jobs.ts'), D = await import('../src/db.ts'), I = await import('../src/items.ts'), C = await import('../src/config.ts'), { calm } = await import('../src/words.ts'), { sleep } = await import('../src/ocr.ts'), { hollow } = await import('../src/sources/web.ts'), { local } = await import('../src/net.ts');
 /* Lookups on the public web are not part of these tests. */
 const app = await build(); let token = '', cats: Record<string, string> = {};
 const call = async (method: string, url: string, payload?: unknown, headers: Record<string, string> = {}) => { const r = await app.inject({ method: method as any, url, headers: { ...(token && { authorization: `Bearer ${token}` }), ...headers }, ...(payload !== undefined && { payload: payload as any }) }); return { code: r.statusCode, h: r.headers, raw: r.rawPayload, get json() { return r.json() as any; } }; };
@@ -103,6 +103,32 @@ test('a page that wants a person is never saved as its content, and can be read 
   assert.deepEqual([i.title, i.text, i.media.length, i.category, i.priority, i.currents.length, i.data.blocked], ['Music Has the Right to Children', '17 track album', 1, cats.Objects, 0, 1, undefined]);
   await call('PATCH', `/api/items/${s.id}`, { title: 'My own name' }); closed = true; await call('POST', `/api/items/${s.id}/reread`); closed = false; await call('POST', `/api/items/${s.id}/reread`); i = (await call('GET', `/api/items/${s.id}`)).json; assert.equal(i.title, 'My own name'); assert.equal(i.media.length, 1);
   assert.deepEqual([...names], [C.AGENT]); D.run('DELETE FROM items WHERE id = ?', s.id);
+});
+test('a page that Safari or the iPhone read fills in what the server could not', async () => {
+  const url = `${origin}/shut?album=1`, html = '<html><head><title>Geogaddi | Boards</title><meta property="og:title" content="Geogaddi"><meta property="og:description" content="23 track album"><meta property="og:image" content="/pic/3.jpg"><script type="application/ld+json">{"@type":"MusicAlbum","name":"Geogaddi","byArtist":{"@type":"MusicGroup","name":"Boards of Canada"}}</script></head><body><main></main></body></html>';
+  const p = (await call('POST', '/api/preview', { url })).json; assert.equal(p.blocked, true); assert.match(p.why, /turned Tank away/); const s = (await call('POST', '/api/items', { draft: p.id, category: cats.Objects })).json;
+  assert.ok((await call('GET', '/api/wanted')).json.pages.some((x: any) => x.id === s.id));
+  /* The phone was turned away too: noted, and not asked again today. */
+  let r = (await call('POST', `/api/items/${s.id}/reread`, { page: { url, html: '<title>Just a moment...</title>', how: 'phone', status: 403 } })).json; assert.equal(r.read, false); assert.ok(!(await call('GET', '/api/wanted')).json.pages.some((x: any) => x.id === s.id));
+  /* Sharing it from Safari repairs the entry that is there. */
+  const before = hits.length, q = (await call('POST', '/api/preview', { url, page: { url, html, how: 'safari' } })).json; assert.equal(hits.length, before); assert.deepEqual([q.blocked, q.mends, q.title, q.author], [false, true, 'Geogaddi', 'Boards of Canada']);
+  const again = (await call('POST', '/api/items', { draft: q.id })).json; assert.deepEqual(again, { id: s.id, raised: true }); await idle();
+  const i = (await call('GET', `/api/items/${s.id}`)).json; assert.deepEqual([i.title, i.author, i.text, i.media.length, i.media[0].ready, i.category, i.data.blocked, i.data.why], ['Geogaddi', 'Boards of Canada', '23 track album', 1, true, cats.Objects, undefined, undefined]);
+  const log = (await call('GET', '/api/reads')).json.reads; assert.deepEqual(log.slice(0, 3).map((x: any) => [x.how, x.result]), [['safari', 'read'], ['phone', 'refused'], ['server', 'refused']]);
+  /* A page that is a check itself does not count, and the server is asked instead. */
+  assert.equal((await call('POST', '/api/preview', { url: `${origin}/page`, page: { url: `${origin}/page`, html: '<title>Client Challenge</title>', how: 'safari' } })).json.title, 'A quiet page & more');
+  assert.equal((await call('POST', '/api/preview', { url, page: { url: 'file:///etc/passwd', html, how: 'safari' } })).json.blocked, true); D.run('DELETE FROM items WHERE id = ?', s.id);
+});
+test('a picture the server cannot fetch can come from another device', async () => {
+  const url = `${origin}/shut?pic=1`, html = `<title>A vase</title><meta property="og:title" content="A vase"><meta property="og:image" content="/shut?image">`, p = (await call('POST', '/api/preview', { url, page: { url, html, how: 'safari' } })).json, s = (await call('POST', '/api/items', { draft: p.id })).json;
+  await new Promise((r) => setTimeout(r, 300)); D.run('UPDATE jobs SET tries = 5 WHERE item = ?', s.id); const w = (await call('GET', '/api/wanted')).json.pics.find((x: any) => x.item === s.id); assert.ok(w);
+  const b = '----p', r = await call('POST', `/api/media/${w.id}`, Buffer.concat([Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="p.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`), await pic('#123456'), Buffer.from(`\r\n--${b}--\r\n`)]), { 'content-type': `multipart/form-data; boundary=${b}` }); assert.equal(r.code, 200);
+  assert.equal((await call('GET', `/api/items/${s.id}`)).json.media[0].ready, true); assert.ok(!(await call('GET', '/api/wanted')).json.pics.some((x: any) => x.item === s.id)); D.run('DELETE FROM jobs WHERE item = ?', s.id); D.run('DELETE FROM items WHERE id = ?', s.id);
+});
+test('empty shells and addresses inside the server are recognised', () => {
+  for (const [t, u] of [['Reddit', 'https://www.reddit.com/r/books/comments/1'], ['Amazon.de', 'https://www.amazon.de/dp/3518295519'], ['- YouTube', 'https://www.youtube.com/watch?v=1'], ['TikTok - Make Your Day', 'https://www.tiktok.com/@a/video/1']]) assert.equal(hollow(t, 'x'.repeat(300), u), true, t);
+  for (const [t, u] of [['Apple', 'https://www.apple.com/'], ['Stalker (1979)', 'https://letterboxd.com/film/stalker/'], ['Medium rare steak', 'https://food.example/medium-rare'], ['The amazon river', 'https://www.amazon.de/dp/1']]) assert.equal(hollow(t, 'x'.repeat(300), u), false, t);
+  for (const a of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '::1', '::ffff:7f00:1', '::ffff:127.0.0.1', '64:ff9b::7f00:1', 'fd00::1', 'fe80::1', '2002:7f00:1::']) assert.equal(local(a), true, a); for (const a of ['8.8.8.8', '151.101.1.91', '2606:4700::1111']) assert.equal(local(a), false, a);
 });
 test('words in pictures are read where a category asks for it', async () => {
   const at = `${origin}/cover.png`, d = (await call('POST', '/api/preview', { url: at })).json, s = (await call('POST', '/api/items', { draft: d.id, category: cats.Images })).json; await idle(); D.run("UPDATE items SET title = '' WHERE id = ?", s.id);

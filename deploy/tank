@@ -16,12 +16,14 @@ case "${1:-}" in
     [ -f "$hand" ] || { echo "Usage: tank restore <export.zip>"; exit 1; }; part=".restore-$$.zip"
     trap 'cd "$DIR"; rm -f "data/tmp/$part"; docker compose up -d --quiet-pull tank' EXIT
     install -o 1000 -g 1000 -m 600 "$hand" "data/tmp/$part"; dc stop tank; dc run --rm -T --no-deps tank node src/cli.ts restore "/data/tmp/$part" ;;
+  check) [ -n "${2:-}" ] || { echo "Usage: tank check <link>"; exit 1; }; dc exec -T tank node src/cli.ts check "$2" ;;
   password) printf 'New password: '; read -rs p </dev/tty; echo; dc exec -T tank node src/cli.ts password "$p" ;;
   start) dc up -d ;; stop) dc stop ;; status) dc ps ;; logs) dc logs --tail 100 "${@:2}" ;;
   *) cat <<'T'
 tank update             get the newest version
 tank export [file]      save everything into one zip (add --no-media after the file for texts only)
 tank restore <file>     replace everything with an export
+tank check <link>       show what this server gets to see of a page
 tank password           choose a new password, signs out every device
 tank status | logs | start | stop
 T

@@ -68,7 +68,24 @@ final class TankUITests: XCTestCase {
         let last = { all.element(boundBy: max(0, all.count - 1)).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
         last(); wait(3); if photos.buttons["Continue"].firstMatch.exists { skip(photos); wait(2); last(); wait(3) }; shot("31-photo"); share(from: photos, name: "3")
     }
-    private func share(from app: XCUIApplication, name: String) {
+    /// The server is turned away by this page. Safari has it open, so the share menu brings it along.
+    func test4PageFromSafari() {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"); safari.launch(); wait(2); safari.open(URL(string: "http://127.0.0.1:8098/album")!)
+        XCTAssertTrue(safari.staticTexts["Only for readers"].firstMatch.waitForExistence(timeout: 40)); wait(1); share(from: safari, name: "4", title: "Only for readers"); XCTAssertEqual(last("album"), "safari read")
+    }
+    /// Pasted into the app: the server is turned away, the iPhone is not.
+    func test5PageFromThePhone() {
+        let app = XCUIApplication(); app.launch(); XCTAssertTrue(app.buttons["Add"].firstMatch.waitForExistence(timeout: 40)); app.buttons["Add"].firstMatch.tap(); wait(2)
+        type("http://127.0.0.1:8098/phone", into: app.textViews["A link or some words"].firstMatch, of: app); app.buttons["Continue"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Read by the iPhone"].firstMatch.waitForExistence(timeout: 30), "The iPhone did not read the page"); shot("50-phone"); XCTAssertEqual(last("phone"), "phone read")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save to'")).firstMatch.tap(); wait(3); shot("51-saved")
+    }
+    /// Who read a page last, and how it went.
+    private func last(_ path: String) -> String {
+        let t = ask("/api/login", nil, ["password": "correct horse"])["token"] as? String, all = ask("/api/reads", t)["reads"] as? [[String: Any]] ?? [], r = all.first { ($0["url"] as? String ?? "").hasSuffix("/" + path) }
+        return "\(r?["how"] as? String ?? "nobody") \(r?["result"] as? String ?? "")"
+    }
+    private func share(from app: XCUIApplication, name: String, title: String? = nil) {
         let button = app.buttons.matching(NSPredicate(format: "identifier == 'ShareButton' OR label == 'Share'")).firstMatch
         if !button.waitForExistence(timeout: 4) {
             labels(app); let more = app.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'more' OR label CONTAINS[c] 'more'")).firstMatch
@@ -82,7 +99,7 @@ final class TankUITests: XCTestCase {
         tank.tap(); let from = Date(); wait(3); shot("\(name)2-opening")
         for _ in 0..<6 { for host in [app, XCUIApplication(bundleIdentifier: "app.tank.clipper.share")] {
             let save = host.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save to'")).firstMatch
-            if save.waitForExistence(timeout: 5) { print("PICKER \(name) after", Int(Date().timeIntervalSince(from)), "s"); shot("\(name)2-picker"); save.tap(); wait(4); shot("\(name)3-after"); var now = before; for _ in 0..<8 where now <= before { wait(3); now = total() }; shot("\(name)4-later"); XCTAssertEqual(now, before + 1, "Nothing arrived on the server"); XCTAssertFalse(host.buttons["Saving"].firstMatch.exists, "The picker did not close"); return }
+            if save.waitForExistence(timeout: 5) { print("PICKER \(name) after", Int(Date().timeIntervalSince(from)), "s"); if let title { XCTAssertTrue(host.staticTexts[title].firstMatch.waitForExistence(timeout: 20), "The page did not come along") }; shot("\(name)2-picker"); save.tap(); wait(4); shot("\(name)3-after"); var now = before; for _ in 0..<8 where now <= before { wait(3); now = total() }; shot("\(name)4-later"); XCTAssertEqual(now, before + 1, "Nothing arrived on the server"); XCTAssertFalse(host.buttons["Saving"].firstMatch.exists, "The picker did not close"); return }
         } }
         labels(app); XCTFail("The picker did not appear")
     }
