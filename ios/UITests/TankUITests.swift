@@ -35,9 +35,10 @@ final class TankUITests: XCTestCase {
         let button = app.buttons.matching(NSPredicate(format: "identifier == 'ShareButton' OR label == 'Share'")).firstMatch
         if !button.waitForExistence(timeout: 4) {
             labels(app); let more = app.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'more' OR label CONTAINS[c] 'more'")).firstMatch
-            if more.exists { more.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.925, dy: 0.935)).tap() }; wait(2); shot("\(name)0-more")
+            let tip = app.buttons["Close"].firstMatch, middle = CGVector(dx: 0.5, dy: 0.5); if tip.exists { tip.coordinate(withNormalizedOffset: middle).tap(); wait(1) }
+            if more.exists { more.coordinate(withNormalizedOffset: middle).tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.925, dy: 0.935)).tap() }; wait(2); shot("\(name)0-more")
         }
-        guard button.waitForExistence(timeout: 6) else { labels(app); XCTFail("No share button"); return }; button.tap(); wait(4); shot("\(name)1-share-sheet")
+        guard button.waitForExistence(timeout: 6) else { labels(app); XCTFail("No share button"); return }; button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); wait(4); shot("\(name)1-share-sheet")
         let tank = app.cells["Tank"].firstMatch
         if !tank.waitForExistence(timeout: 8) { labels(app); print("CELLS", app.cells.allElementsBoundByIndex.prefix(40).map(\.label)); XCTFail("Tank is not in the share menu"); return }
         tank.tap(); wait(8); shot("\(name)2-picker")

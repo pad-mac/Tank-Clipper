@@ -83,8 +83,12 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         #if DEBUG
         web.isInspectable = true
         #endif
-        view.addSubview(web); overrideUserInterfaceStyle = UIUserInterfaceStyle(rawValue: UserDefaults.standard.object(forKey: "tone") as? Int ?? 2) ?? .dark; start()
+        view.addSubview(web); wear(saved); start()
     }
+    /* The window decides the colour of the clock, and it only exists once the view is on screen. */
+    private var saved: UIUserInterfaceStyle { UIUserInterfaceStyle(rawValue: UserDefaults.standard.object(forKey: "tone") as? Int ?? 2) ?? .dark }
+    private func wear(_ s: UIUserInterfaceStyle) { overrideUserInterfaceStyle = s; view.window?.overrideUserInterfaceStyle = s }
+    override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); wear(saved) }
     func start() { loaded = false; web.load(URLRequest(url: URL(string: "\(Files.scheme)://app/index.html")!)) }
     func open(_ link: String) { guard loaded, let d = try? JSONEncoder().encode([link]), let s = String(data: d, encoding: .utf8) else { waiting = link; return }; web.evaluateJavaScript("window.tankOpen && window.tankOpen(...\(s))") }
 
@@ -100,7 +104,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             return (o, nil)
         case "remember": files.server = b["server"] as? String ?? ""; files.token = b["token"] as? String ?? ""; if !files.token.isEmpty { Vault.save(files.server, files.token) }; return (true, nil)
         case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)
-        case "tone": let t = b["tone"] as? String, s: UIUserInterfaceStyle = t == "light" ? .light : t == "dark" ? .dark : .unspecified; overrideUserInterfaceStyle = s; UserDefaults.standard.set(s.rawValue, forKey: "tone"); return (true, nil)
+        case "tone": let t = b["tone"] as? String, s: UIUserInterfaceStyle = t == "light" ? .light : t == "dark" ? .dark : .unspecified; wear(s); UserDefaults.standard.set(s.rawValue, forKey: "tone"); return (true, nil)
         case "open": if let s = b["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme) { leave(u) }; return (true, nil)
         case "copy": UIPasteboard.general.string = b["text"] as? String; return (true, nil)
         case "keep": let ids = b["media"] as? [String] ?? []; Task { await files.keep(ids) }; return (true, nil)
