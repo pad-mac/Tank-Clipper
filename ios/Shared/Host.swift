@@ -72,18 +72,23 @@ final class Files: NSObject, WKURLSchemeHandler {
 
 /// The interface in a native frame. Used by the app and by the share menu.
 class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
-    let files = Files(); private(set) var web: WKWebView!; var input: SharedInput?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
+    let files = Files(); private(set) var web: WKWebView!; var gather: Task<SharedInput, Never>?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
+    private var answered = false
+    private let spinner = UIActivityIndicatorView(style: .medium)
     private static let ground = UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0.937, alpha: 1) : UIColor(white: 0.157, alpha: 1) }
 
     override func viewDidLoad() {
-        super.viewDidLoad(); Files.ready(); (files.server, files.token) = Vault.load(); if let input { files.input = input }
+        super.viewDidLoad(); Files.ready(); (files.server, files.token) = Vault.load()
         let c = WKWebViewConfiguration(); c.setURLSchemeHandler(files, forURLScheme: Files.scheme); c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "tank"); c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = []
         web = WKWebView(frame: view.bounds, configuration: c); web.autoresizingMask = [.flexibleWidth, .flexibleHeight]; web.isOpaque = false; web.backgroundColor = Self.ground; web.underPageBackgroundColor = Self.ground; view.backgroundColor = Self.ground
-        web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false; web.allowsBackForwardNavigationGestures = input == nil; web.allowsLinkPreview = false; web.navigationDelegate = self; web.uiDelegate = self
+        web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false; web.allowsBackForwardNavigationGestures = gather == nil; web.allowsLinkPreview = false; web.navigationDelegate = self; web.uiDelegate = self
         #if DEBUG
         web.isInspectable = true
         #endif
         view.addSubview(web); wear(saved); start()
+        spinner.hidesWhenStopped = true; spinner.color = .secondaryLabel; spinner.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(spinner)
+        NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+        Task { try? await Task.sleep(for: .seconds(0.7)); if !answered { spinner.startAnimating() } }
     }
     /* The window decides the colour of the clock, and it only exists once the view is on screen. */
     private var saved: UIUserInterfaceStyle { UIUserInterfaceStyle(rawValue: UserDefaults.standard.object(forKey: "tone") as? Int ?? 2) ?? .dark }
@@ -97,10 +102,13 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         switch cmd {
         case "config":
             var o: [String: Any] = ["server": files.server, "token": files.token]
-            if let i = input {
+            /* The interface starts while a large video is still being handed over, and waits for it here. */
+            if let i = await gather?.value {
+                files.input = i
                 var x: [String: Any] = ["files": i.files.enumerated().map { ["name": $1.name, "type": $1.type, "path": "/shared/\($0)"] }]
                 if let u = i.url { x["url"] = u }; if let t = i.text { x["text"] = t }; o["shared"] = x
             }
+            answered = true; spinner.stopAnimating()
             return (o, nil)
         case "remember": files.server = b["server"] as? String ?? ""; files.token = b["token"] as? String ?? ""; if !files.token.isEmpty { Vault.save(files.server, files.token) }; return (true, nil)
         case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)

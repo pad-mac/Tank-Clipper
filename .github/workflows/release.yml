@@ -65,7 +65,7 @@ jobs:
           curl -s -m 60 -w ' took %{time_total}\n' 127.0.0.1:8099/api/preview -H "authorization: Bearer $(cat /tmp/t)" -H 'content-type: application/json' -d '{"url":"https://example.com/"}'
           cd ios; export TEST_RUNNER_TANK_SERVER=http://127.0.0.1:8099
           set +e; xcodebuild test -project Tank.xcodeproj -scheme Tank -destination 'platform=iOS Simulator,name=iPhone 16 Pro' -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?
-          grep -E "error:|passed|failed|\*\* TEST|^BUTTONS|^CELLS" /tmp/test.log | cut -c1-3000 | head -40; xcrun simctl list devices booted; xcrun xcresulttool export attachments --path out.xcresult --output-path shots; ls shots | head -50; grep -E '^SERVER' /tmp/test.log
+          grep -E "error:|passed|failed|\*\* TEST|^BUTTONS|^CELLS|^PICKER" /tmp/test.log | cut -c1-3000 | head -40; xcrun simctl list devices booted; xcrun xcresulttool export attachments --path out.xcresult --output-path shots; ls shots | head -50; grep -E '^SERVER' /tmp/test.log
           grep -vE '/media/|OPTIONS' /tmp/server.log | cut -c1-260 | tail -120; ls -t ~/Library/Logs/DiagnosticReports | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/*{node,Tank}* 2>/dev/null | head -2); do head -c 6000 "$f"; done
           xcrun simctl spawn booted log show --last 6m --style compact --predicate 'process CONTAINS "TankShare" AND (messageType == error OR messageType == fault)' 2>/dev/null | tail -30 | cut -c1-300
           exit $R

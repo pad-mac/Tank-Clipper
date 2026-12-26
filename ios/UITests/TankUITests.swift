@@ -56,11 +56,11 @@ final class TankUITests: XCTestCase {
         guard button.waitForExistence(timeout: 6) else { labels(app); XCTFail("No share button"); return }; button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); wait(4); shot("\(name)1-share-sheet")
         let before = total(); XCTAssertGreaterThan(before, 0, "The server does not answer"); let tank = app.cells["Tank"].firstMatch
         if !tank.waitForExistence(timeout: 8) { labels(app); print("CELLS", app.cells.allElementsBoundByIndex.prefix(40).map(\.label)); XCTFail("Tank is not in the share menu"); return }
-        tank.tap(); wait(8); shot("\(name)2-picker")
-        for host in [app, XCUIApplication(bundleIdentifier: "app.tank.clipper.share")] {
+        tank.tap(); let from = Date(); wait(3); shot("\(name)2-opening")
+        for _ in 0..<6 { for host in [app, XCUIApplication(bundleIdentifier: "app.tank.clipper.share")] {
             let save = host.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save to'")).firstMatch
-            if save.waitForExistence(timeout: 6) { save.tap(); wait(4); shot("\(name)3-after"); var now = before; for _ in 0..<8 where now <= before { wait(3); now = total() }; shot("\(name)4-later"); XCTAssertEqual(now, before + 1, "Nothing arrived on the server"); XCTAssertFalse(host.buttons["Saving"].firstMatch.exists, "The picker did not close"); return }
-        }
+            if save.waitForExistence(timeout: 5) { print("PICKER \(name) after", Int(Date().timeIntervalSince(from)), "s"); shot("\(name)2-picker"); save.tap(); wait(4); shot("\(name)3-after"); var now = before; for _ in 0..<8 where now <= before { wait(3); now = total() }; shot("\(name)4-later"); XCTAssertEqual(now, before + 1, "Nothing arrived on the server"); XCTAssertFalse(host.buttons["Saving"].firstMatch.exists, "The picker did not close"); return }
+        } }
         labels(app); XCTFail("The picker did not appear")
     }
 }

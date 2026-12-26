@@ -5,11 +5,9 @@ import UniformTypeIdentifiers
 @objc(ShareController) final class ShareController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = .clear
-        Task { @MainActor in
-            let host = ShareHost(); host.input = await collect(); host.finished = { [weak self] _ in self?.extensionContext?.completeRequest(returningItems: nil) }
-            host.outside = { [weak self] u in self?.openOutside(u) }
-            addChild(host); host.view.frame = view.bounds; host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(host.view); host.didMove(toParent: self)
-        }
+        let host = ShareHost(); host.gather = Task { @MainActor [weak self] in await self?.collect() ?? SharedInput() }; host.finished = { [weak self] _ in self?.extensionContext?.completeRequest(returningItems: nil) }
+        host.outside = { [weak self] u in self?.openOutside(u) }
+        addChild(host); host.view.frame = view.bounds; host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(host.view); host.didMove(toParent: self)
     }
     private func openOutside(_ u: URL) { extensionContext?.open(u) }
 
