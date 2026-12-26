@@ -25,6 +25,10 @@ final class TankUITests: XCTestCase {
     func test1SignIn() {
         let app = XCUIApplication(); app.launch()
         let host = app.textFields["Server address"].firstMatch; XCTAssertTrue(host.waitForExistence(timeout: 60), "The sign-in did not appear"); shot("1-sign-in")
+        /* A bare address, the way people type it, has to get past the form. Nothing answers on https here, so Tank says so. */
+        type("127.0.0.1:8099", into: host, of: app); type("correct horse\n", into: app.secureTextFields["Password"].firstMatch, of: app)
+        XCTAssertTrue(app.staticTexts["No Tank found at this address"].firstMatch.waitForExistence(timeout: 20), "A bare address was not accepted"); shot("1-bare-address")
+        app.terminate(); app.launch(); XCTAssertTrue(host.waitForExistence(timeout: 60))
         type(env["TANK_SERVER"] ?? "", into: host, of: app); shot("2-keyboard")
         let pass = app.secureTextFields["Password"].firstMatch; type("correct horse\n", into: pass, of: app)
         let surface = app.staticTexts["Surface"].firstMatch; XCTAssertTrue(surface.waitForExistence(timeout: 30), "Surface did not appear"); wait(3); shot("3-surface")
