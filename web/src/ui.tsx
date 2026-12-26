@@ -18,14 +18,15 @@ export const Avatar = ({ name, s = 36 }: { name: string; s?: number }) => <div a
 export const Empty = ({ a, b, children }: { a: string; b?: string; children?: ComponentChildren }) => <div class="empty"><Se s={22}>{a}</Se>{b && <p class="k" style="max-width:300px;line-height:1.45">{b}</p>}{children}</div>;
 export const Img = (p: JSX.IntrinsicElements['img']) => <img loading="lazy" decoding="async" {...p} />;
 
-/** Above everything, wherever it is called from. Inside a scrolling page, iOS would put it under the navigation. */
+/** Above everything, wherever it is called from. Inside a scrolling page, iOS would put it under the navigation.
+    No aria-modal inside: after it is gone, iOS keeps the rest of the page hidden from VoiceOver. */
 export const Over = ({ children }: { children: ComponentChildren }) => createPortal(<>{children}</>, document.getElementById('over')!);
 export function Sheet({ close, children, title, full }: { close: () => void; children: ComponentChildren; title?: ComponentChildren; full?: boolean }) {
   const ref = useRef<HTMLDivElement>(null), from = useRef(document.activeElement as HTMLElement | null);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }; addEventListener('keydown', k); if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true }); return () => { removeEventListener('keydown', k); from.current?.focus?.({ preventScroll: true }); }; }, []);
   /* The keyboard covers the lower part of the page: lift the sheet above it. */
   const [kb, setKb] = useState(0); useEffect(() => { const v = visualViewport; if (!v) return; const f = () => setKb(Math.max(0, innerHeight - v.height - v.offsetTop)); v.addEventListener('resize', f); v.addEventListener('scroll', f); return () => { v.removeEventListener('resize', f); v.removeEventListener('scroll', f); }; }, []);
-  return <Over><div class="veil" style={kb > 80 ? `bottom:${kb}px` : ''} onClick={(e) => e.target === e.currentTarget && close()}><div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" class={`sheet${full ? ' full' : ''}${kb > 80 ? ' typing' : ''}`} style="outline:0">{title && <div class="row between" style="gap:12px"><div class="grow">{typeof title === 'string' ? <Se s={24} as="h1">{title}</Se> : title}</div><Circ n="close" label="Close" on={close} /></div>}{children}</div></div></Over>;
+  return <Over><div class="veil" style={kb > 80 ? `bottom:${kb}px` : ''} onClick={(e) => e.target === e.currentTarget && close()}><div ref={ref} tabIndex={-1} role="dialog" class={`sheet${full ? ' full' : ''}${kb > 80 ? ' typing' : ''}`} style="outline:0">{title && <div class="row between" style="gap:12px"><div class="grow">{typeof title === 'string' ? <Se s={24} as="h1">{title}</Se> : title}</div><Circ n="close" label="Close" on={close} /></div>}{children}</div></div></Over>;
 }
 export type Act = { label: string; sub?: string; go: () => void };
 export const Menu = ({ acts, close, title }: { acts: (Act | false | null | undefined)[]; close: () => void; title: string }) => <Sheet close={close} title={title}><div class="box">{acts.filter((a): a is Act => !!a).map((a) => <button type="button" class="line" onClick={() => { close(); a.go(); }}><span class="col" style="gap:2px"><b>{a.label}</b>{a.sub && <span class="k">{a.sub}</span>}</span><span style="color:var(--ink3)"><Ic n="chev" s={18} /></span></button>)}</div></Sheet>;
