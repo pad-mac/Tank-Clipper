@@ -18,18 +18,26 @@ final class TankUITests: XCTestCase {
 
     /// A slow simulator can miss the first tap, so typing waits until the keyboard is really there.
     private func type(_ text: String, into field: XCUIElement, of app: XCUIApplication) {
-        for _ in 0..<6 { field.tap(); if app.keyboards.firstMatch.waitForExistence(timeout: 5) { break } }
+        for _ in 0..<4 { field.tap(); if app.keyboards.firstMatch.waitForExistence(timeout: 20) { break } }
         wait(1); field.typeText(text)
+    }
+    /// The page moves up for the keyboard, and a late tap can land in the field below. Starts over when the address is not where it belongs.
+    private func address(_ text: String, _ host: XCUIElement, _ app: XCUIApplication) {
+        for n in 0..<3 {
+            if n > 0 { shot("wrong-field-\(n)"); app.terminate(); app.launch(); XCTAssertTrue(host.waitForExistence(timeout: 60)) }
+            type(text, into: host, of: app); if (host.value as? String) == text { return }
+        }
+        XCTFail("The address could not be typed")
     }
 
     func test1SignIn() {
         let app = XCUIApplication(); app.launch()
         let host = app.textFields["Server address"].firstMatch; XCTAssertTrue(host.waitForExistence(timeout: 60), "The sign-in did not appear"); shot("1-sign-in")
         /* A bare address, the way people type it, has to get past the form. Nothing answers on https here, so Tank says so. */
-        type("127.0.0.1:8099", into: host, of: app); type("correct horse\n", into: app.secureTextFields["Password"].firstMatch, of: app)
+        address("127.0.0.1:8099", host, app); type("correct horse\n", into: app.secureTextFields["Password"].firstMatch, of: app)
         XCTAssertTrue(app.staticTexts["No Tank found at this address"].firstMatch.waitForExistence(timeout: 20), "A bare address was not accepted"); shot("1-bare-address")
         app.terminate(); app.launch(); XCTAssertTrue(host.waitForExistence(timeout: 60))
-        type(env["TANK_SERVER"] ?? "", into: host, of: app); shot("2-keyboard")
+        address(env["TANK_SERVER"] ?? "", host, app); shot("2-keyboard")
         let pass = app.secureTextFields["Password"].firstMatch; type("correct horse\n", into: pass, of: app)
         let surface = app.staticTexts["Surface"].firstMatch; XCTAssertTrue(surface.waitForExistence(timeout: 30), "Surface did not appear"); wait(3); shot("3-surface")
         app.swipeUp(); shot("4-scrolling"); app.links["Categories and currents"].firstMatch.tap(); wait(2); shot("5-index")
@@ -39,7 +47,8 @@ final class TankUITests: XCTestCase {
         let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Move to trash'")).firstMatch; XCTAssertTrue(trash.waitForExistence(timeout: 5)); XCTAssertTrue(trash.isHittable, "The end of the menu is covered")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit'")).firstMatch.tap(); wait(2); shot("6-edit"); let save = app.buttons["Save"].firstMatch; for _ in 0..<4 where !save.isHittable { app.swipeUp(); wait(1) }; XCTAssertTrue(save.isHittable, "Save is covered"); shot("6-edit-end"); save.tap(); wait(2); XCTAssertFalse(save.exists, "Save did nothing")
         XCTAssertTrue(app.links["Categories and currents"].firstMatch.waitForExistence(timeout: 10), "The page stays hidden from VoiceOver after a menu")
-        app.links["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(2); app.buttons["Images"].firstMatch.tap(); wait(3); shot("6-images")
+        app.links["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(2); /* iOS calls a button that stays pressed a switch. */
+        let images = app.switches["Images"].firstMatch; XCTAssertTrue(images.waitForExistence(timeout: 10)); images.tap(); wait(3); shot("6-images"); XCTAssertEqual(images.value as? String, "1", "The image layout did not open")
         app.buttons["Add"].firstMatch.tap(); wait(2); shot("7-add")
         let box = app.textViews["A link or some words"].firstMatch; if box.waitForExistence(timeout: 5) { type("Typed on the phone", into: box, of: app); app.buttons["Continue"].firstMatch.tap(); wait(2); shot("8-picker"); let find = app.textFields["Find or create a category or current"].firstMatch; type("im", into: find, of: app); wait(1); shot("9-find") }
         app.terminate(); app.launch(); XCTAssertTrue(app.staticTexts["Surface"].firstMatch.waitForExistence(timeout: 30), "The sign-in was not remembered")
@@ -54,7 +63,10 @@ final class TankUITests: XCTestCase {
     func test3ShareFromPhotos() {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow"); photos.launch(); wait(6); shot("30-photos"); skip(photos); wait(2)
         let all = photos.images.matching(NSPredicate(format: "identifier == 'PXGGridLayout-Info'")); XCTAssertTrue(all.firstMatch.waitForExistence(timeout: 20))
-        all.element(boundBy: max(0, all.count - 1)).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); wait(3); shot("31-photo"); share(from: photos, name: "3")
+        /* Apple's news page can come late and lie over the photo. */
+        if photos.buttons["Continue"].firstMatch.waitForExistence(timeout: 8) { skip(photos); wait(2) }
+        let last = { all.element(boundBy: max(0, all.count - 1)).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+        last(); wait(3); if photos.buttons["Continue"].firstMatch.exists { skip(photos); wait(2); last(); wait(3) }; shot("31-photo"); share(from: photos, name: "3")
     }
     private func share(from app: XCUIApplication, name: String) {
         let button = app.buttons.matching(NSPredicate(format: "identifier == 'ShareButton' OR label == 'Share'")).firstMatch
