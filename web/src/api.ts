@@ -1,0 +1,53 @@
+/** Talks to the server. Inside the iPhone app it uses a stored address and token, in the browser the cookie. */
+export type Pic = { id: string; w: number | null; h: number | null; kind: string; alt: string };
+export type Card = { id: string; kind: string; title: string; author: string; text: string; source: string; category: string | null; currents: string[]; priority: number; state: string; saved: number; deleted?: number; media: Pic[]; pics: number; video: boolean; comments: number; posts: number; sub: string; year: string; born: string };
+export type Field = { key: string; name: string; type: 'text' | 'person' | 'number' | 'date' | 'choice' | 'link'; options?: string[] };
+export type Rules = { layout: 'covers' | 'list' | 'mixed'; split?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
+export type Category = { id: string; name: string; type: string; fields: Field[]; rules: Rules; count: number; cover: string | null; latest: string };
+export type Current = { id: string; name: string; offline: boolean; count: number; first: number; last: number; acts: number[] };
+export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; size: number; fontName: string };
+export type Home = { categories: Category[]; currents: Current[]; prefs: Prefs; total: number; trash: number; version: string };
+export type XPost = { id: string; text: string; at: number; likes: number; media?: string[]; video?: boolean; quote?: { name: string; handle: string; text: string; url: string; media?: string[] }; card?: { url: string; title: string; domain: string } };
+export type Detail = Omit<Card, 'media'> & { updated: number; body: string; url: string | null; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null })[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number }[]; media?: string[] } };
+export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
+
+type Shared = { url?: string; text?: string; files?: { name: string; type: string; path: string }[] };
+type Bridge = { postMessage: (m: unknown) => Promise<any> };
+const bridge = (window as any).webkit?.messageHandlers?.tank as Bridge | undefined;
+/** Running inside the iPhone app or its share menu. */
+export const native = !!bridge;
+export const ask = <T = any>(cmd: string, o: object = {}): Promise<T> => (bridge ? bridge.postMessage({ cmd, ...o }) : Promise.reject(new Error('Only in the app')));
+export let server = '', token = '', shared: Shared | null = null;
+export async function connect() { if (!native) return; const c = await ask<{ server?: string; token?: string; shared?: Shared }>('config'); server = c.server ?? ''; token = c.token ?? ''; shared = c.shared ?? null; }
+export async function remember(s: string, t: string) { server = s; token = t; if (native) await ask('remember', { server: s, token: t }); }
+
+export class Failed extends Error { status: number; constructor(m: string, status = 0) { super(m); this.status = status; } }
+const open = () => new Promise<IDBDatabase>((r, x) => { const q = indexedDB.open('tank', 1); q.onupgradeneeded = () => q.result.createObjectStore('get'); q.onsuccess = () => r(q.result); q.onerror = () => x(q.error); });
+let base: Promise<IDBDatabase> | undefined;
+const store = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T> | void) => { const d = await (base ??= open()), t = d.transaction('get', mode), q = f(t.objectStore('get')); return new Promise<T | undefined>((r, x) => { t.oncomplete = () => r(q ? q.result : undefined); t.onerror = () => x(t.error); }); };
+export const kept = { get: (k: string) => store<any>('readonly', (s) => s.get(k)).catch(() => undefined), put: (rows: [string, unknown][]) => store('readwrite', (s) => { for (const [k, v] of rows) s.put(v, k); }).catch(() => undefined), clear: () => store('readwrite', (s) => { s.clear(); }).catch(() => undefined) };
+
+const hear = new Set<() => void>(); export let offline = false; export const onOffline = (f: () => void) => { hear.add(f); return () => { hear.delete(f); }; };
+const setOffline = (v: boolean) => { if (v !== offline) { offline = v; hear.forEach((f) => f()); } };
+export let signedOut: () => void = () => {}; export const onSignedOut = (f: () => void) => { signedOut = f; };
+
+export async function api<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const form = body instanceof FormData, headers: Record<string, string> = {}; if (body !== undefined && !form) headers['content-type'] = 'application/json'; if (native && token) headers.authorization = `Bearer ${token}`;
+  let r: Response;
+  try { r = await fetch((native ? server : '') + path, { method, headers, body: body === undefined ? undefined : form ? body : JSON.stringify(body), credentials: native ? 'omit' : 'same-origin' }); }
+  catch { setOffline(true); throw new Failed('No connection to your server'); }
+  if ([502, 503, 504].includes(r.status) && !(r.headers.get('content-type') ?? '').includes('json')) { setOffline(true); throw new Failed('Your server is not answering'); }
+  setOffline(false); const d = await r.json().catch(() => ({}));
+  if (!r.ok) { if (r.status === 401 && !/^\/api\/(login|setup|passkey\/login)/.test(path)) signedOut(); throw new Failed(d.error ?? `The server answered ${r.status}`, r.status); }
+  return d as T;
+}
+/** Reads fall back to the last copy on this device when there is no connection. */
+export async function read<T = any>(path: string, key = path): Promise<T> {
+  try { const d = await api<T>('GET', path); void kept.put([[key, d]]); return d; }
+  catch (e) { if (e instanceof Failed && !e.status) { const c = await kept.get(key); if (c) return c as T; } throw e; }
+}
+export const pic = (id: string, s: 's' | 'm' | 'o' = 'm') => `/media/${id}?s=${s}`;
+export const small = (u: string) => u.replace(/(pbs\.twimg\.com\/[^?]+)\?.*$/, '$1?name=small');
+/** Pictures shown while choosing: files from this device, or the original address. */
+export async function upload(files: File[]) { const f = new FormData(); files.forEach((x) => f.append('file', x, x.name || 'Picture')); return (await api<{ files: { id: string; kind: string; name: string }[] }>('POST', '/api/uploads', f)).files; }
+export const label = () => { const u = navigator.userAgent; return native ? 'iPhone app' : `${/Firefox/.test(u) ? 'Firefox' : /Edg/.test(u) ? 'Edge' : /Chrome/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : 'Browser'} on ${/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Mac/.test(u) ? 'Mac' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : 'Linux'}`; };

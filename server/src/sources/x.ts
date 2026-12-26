@@ -1,0 +1,57 @@
+import { FX } from '../config.ts';
+import { getJson, Http } from '../net.ts';
+
+export type Shot = { kind: 'image' | 'video'; url: string; w?: number; h?: number; alt?: string; poster?: string };
+export type Post = { id: string; text: string; at: number; url: string; name: string; handle: string; likes: number; reposts: number; media: Shot[]; quote?: Post; card?: { url: string; title: string; domain: string } };
+export type Comment = Post & { reply?: string };
+export type Thread = { posts: Post[]; comments: Comment[]; name: string; handle: string; likes: number; reposts: number; at: number };
+
+export const xId = (url: string) => { try { const u = new URL(url); return /^(www\.|mobile\.|m\.)?(x|twitter|fxtwitter|vxtwitter|fixupx|nitter)\.(com|net)$/.test(u.hostname) ? u.pathname.match(/\/status(?:es)?\/(\d{1,20})/)?.[1] : undefined; } catch { return undefined; } };
+
+const shots = (m: any): Shot[] => (m?.all ?? []).map((a: any): Shot | null => {
+  if (a.type === 'photo') return { kind: 'image', url: a.url, w: a.width, h: a.height, alt: a.altText || a.alt_text || '' };
+  if (!a.thumbnail_url) return null;
+  const mp4 = (a.formats ?? []).filter((f: any) => f.container === 'mp4').sort((p: any, q: any) => (q.bitrate ?? 0) - (p.bitrate ?? 0));
+  /* The largest file up to about 5 Mbit/s: sharp enough on a phone without filling a small disk. */
+  const best = mp4.find((f: any) => (f.bitrate ?? 0) <= 5_500_000) ?? mp4.at(-1);
+  return { kind: 'video', url: best?.url ?? a.url, poster: a.thumbnail_url, w: a.width, h: a.height, alt: a.altText || '' };
+}).filter(Boolean) as Shot[];
+const post = (s: any, deep = true): Post => ({
+  id: s.id, text: s.text ?? '', at: (s.created_timestamp ?? 0) * 1000, url: s.url, name: s.author?.name ?? '', handle: s.author?.screen_name ?? '', likes: s.likes ?? 0, reposts: s.reposts ?? 0, media: shots(s.media),
+  ...(deep && s.quote?.id && { quote: post(s.quote, false) }), ...(s.card?.url && { card: { url: s.card.url, title: s.card.title ?? '', domain: s.card.domain ?? '' } }),
+});
+
+/** Whole thread: the service returns at most 31 posts a call, so carry on from the last one. */
+async function thread(id: string) {
+  const list: any[] = [], seen = new Set<string>(); let from = id;
+  for (let i = 0; i < 12; i++) {
+    const d = await getJson(`${FX}/thread/${from}`);
+    const fresh = (d.thread?.length ? d.thread : d.status ? [d.status] : []).filter((s: any) => s?.id && !seen.has(s.id));
+    fresh.forEach((s: any) => { seen.add(s.id); list.push(s); });
+    if (fresh.length < 25 || !list.length) break;
+    from = list.at(-1).id;
+  }
+  return list.sort((a, b) => a.created_timestamp - b.created_timestamp || (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
+}
+/** The 20 best-liked replies, and what the author answered to them. */
+async function comments(root: string, own: Set<string>, handle: string): Promise<Comment[]> {
+  const seen = new Map<string, any>(); let cursor = '';
+  for (let i = 0; i < 4; i++) {
+    let d: any; try { d = await getJson(`${FX}/conversation/${root}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`); } catch (e) { if (i) break; throw e; }
+    let fresh = 0; for (const r of d.replies ?? []) if (r?.id && !own.has(r.id) && !seen.has(r.id)) { seen.set(r.id, r); fresh++; }
+    cursor = d.cursor?.bottom ?? ''; if (!cursor || !fresh || [...seen.values()].filter((r) => r.author?.screen_name !== handle).length >= 40) break;
+  }
+  const rows = [...seen.values()], up = (r: any) => r.replying_to?.status as string | undefined;
+  const top = rows.filter((r) => r.author?.screen_name !== handle && (own.has(up(r) ?? '') || !up(r))).sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0)).slice(0, 20);
+  const out: Comment[] = [];
+  for (const c of top) { out.push(post(c)); for (const r of rows) if (r.author?.screen_name === handle && up(r) === c.id) out.push({ ...post(r), reply: c.id }); }
+  return out;
+}
+export async function readX(id: string, withComments = true): Promise<Thread> {
+  let raw: any[];
+  try { raw = await thread(id); } catch (e) { if (e instanceof Http && e.status === 404) throw new Error('X does not show this post. It may be deleted or private.'); throw e; }
+  if (!raw.length) throw new Error('X does not show this post. It may be deleted or private.');
+  const posts = raw.map((s) => post(s)), first = posts[0];
+  const c = withComments ? await comments(first.id, new Set(posts.map((p) => p.id)), first.handle).catch(() => []) : [];
+  return { posts, comments: c, name: first.name, handle: first.handle, likes: first.likes, reposts: first.reposts, at: first.at };
+}

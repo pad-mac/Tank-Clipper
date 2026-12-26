@@ -1,0 +1,65 @@
+import { useEffect, useReducer, useRef, useState } from 'preact/hooks';
+import { api, kept, native, ask, offline, onOffline, read, type Category, type Current, type Home, type Prefs } from './api.ts';
+
+export let home: Home | null = null;
+const watch = new Set<() => void>(); const tell = () => watch.forEach((f) => f());
+export const useHome = () => { const [, r] = useReducer((n: number) => n + 1, 0); useEffect(() => { const f = () => r(0); watch.add(f); return () => { watch.delete(f); }; }, []); return home!; };
+export async function loadHome() { home = await read<Home>('/api/home'); dress(home.prefs); tell(); return home; }
+export const dropHome = () => { home = null; tell(); };
+export const category = (id: string | null) => home?.categories.find((c) => c.id === id) as Category | undefined;
+export const current = (id: string) => home?.currents.find((c) => c.id === id) as Current | undefined;
+export const placeOf = (i: { category: string | null; currents: string[] }) => [category(i.category)?.name, ...i.currents.map((c) => current(c)?.name)].filter(Boolean).join(', ');
+
+/** Screens listen here to refetch after something was saved, moved or deleted. */
+let stamp = 0; const changed = new Set<() => void>();
+export const touch = () => { stamp++; changed.forEach((f) => f()); void loadHome().catch(() => {}); };
+export const useStamp = () => { const [s, set] = useState(stamp); useEffect(() => { const f = () => set(stamp); changed.add(f); return () => { changed.delete(f); }; }, []); return s; };
+export const useOffline = () => { const [o, set] = useState(offline); useEffect(() => onOffline(() => set(offline)), []); return o; };
+export function useLoad<T>(path: string | null, key?: string) {
+  const s = useStamp(), [d, set] = useState<T | null>(null), [err, fail] = useState(''), at = useRef('');
+  useEffect(() => { if (!path) return; let on = true; if (at.current !== path) { at.current = path; set(null); } fail(''); read<T>(path, key).then((v) => on && set(v), (e) => on && fail(e.message)); return () => { on = false; }; }, [path, s]);
+  return { d, err, set };
+}
+
+// ---------- look
+const dark = matchMedia('(prefers-color-scheme: dark)'); let worn: Prefs = { tone: 'dark', font: 'selectric', size: 100, fontName: '' }; let face: FontFace | null = null, faceOf = '';
+export function dress(p: Prefs) {
+  worn = p; const r = document.documentElement, light = p.tone === 'light' || (p.tone === 'system' && !dark.matches); r.dataset.tone = light ? 'light' : 'dark'; r.dataset.font = p.font; r.style.setProperty('--ts', String(p.size / 100));
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', light ? '#efefef' : '#282828'); if (native) void ask('tone', { light }).catch(() => {}); try { localStorage.setItem('tank.look', JSON.stringify(p)); } catch { /* private mode */ }
+  if (p.font === 'own' && faceOf !== p.fontName) { faceOf = p.fontName; const f = new FontFace('Own', `url(/api/font?${encodeURIComponent(p.fontName)})`); f.load().then(() => { if (face) document.fonts.delete(face); face = f; document.fonts.add(f); }, () => { faceOf = ''; }); }
+}
+dark.addEventListener('change', () => dress(worn)); try { const l = localStorage.getItem('tank.look'); if (l) dress(JSON.parse(l)); } catch { /* first visit */ }
+export async function setPrefs(p: Partial<Prefs>) { if (home) home.prefs = { ...home.prefs, ...p }; dress(home!.prefs); tell(); await api('PATCH', '/api/prefs', p); }
+
+// ---------- where we are
+export const go = (h: string, replace = false) => { if (replace) location.replace('#' + h); else location.hash = h; };
+let depth = 0; export const back = (to = '/') => { if (depth > 0) { depth -= 2; history.back(); } else go(to, true); };
+export function useRoute() { const f = () => decodeURI(location.hash.slice(1)) || '/', [r, set] = useState(f); useEffect(() => { const h = () => { depth++; set(f()); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []); return r; }
+export const useWide = () => { const q = matchMedia('(min-width: 1080px)'), [w, set] = useState(q.matches); useEffect(() => { const f = () => set(q.matches); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, []); return w; };
+
+// ---------- short messages
+type Note = { text: string; act?: { label: string; go: () => void } }; let note: Note | null = null, timer = 0; const noteWatch = new Set<() => void>();
+export const say = (text: string, act?: Note['act']) => { note = { text, act }; noteWatch.forEach((f) => f()); clearTimeout(timer); timer = window.setTimeout(() => { note = null; noteWatch.forEach((f) => f()); }, act ? 6000 : 3200); };
+export const useNote = () => { const [n, set] = useState(note); useEffect(() => { const f = () => set(note); noteWatch.add(f); return () => { noteWatch.delete(f); }; }, []); return n; };
+export const oops = (e: unknown) => say((e as Error)?.message ?? 'That did not work');
+
+// ---------- keep offline
+let syncing = false;
+export async function syncOffline(force = false) {
+  if (!home || syncing || offline) return; const any = home.categories.some((c) => c.rules.offline) || home.currents.some((c) => c.offline), at = Number(localStorage.getItem('tank.synced') ?? 0); if (!force && (!any || Date.now() - at < 3_600_000)) return;
+  syncing = true;
+  try {
+    const media: string[] = []; for (let o = 0, total = 1; o < total; o += 100) { const d = await api<{ total: number; items: any[] }>('GET', `/api/offline?offset=${o}`); total = d.total; await kept.put(d.items.map((i) => [`/api/items/${i.id}`, i])); for (const i of d.items) for (const m of i.media) if (m.ready && m.kind === 'image') media.push(m.id); }
+    for (const c of home.categories.filter((x) => x.rules.offline)) await read(`/api/items?category=${c.id}&limit=500`); for (const c of home.currents.filter((x) => x.offline)) await read(`/api/items?current=${c.id}&limit=500`);
+    if (native) await ask('keep', { media });
+    else if ('caches' in window) { const c = await caches.open('tank-keep'), want = new Set(media.flatMap((m) => [`/media/${m}?s=s`, `/media/${m}?s=m`])), have = new Set((await c.keys()).map((k) => { const u = new URL(k.url); return u.pathname + u.search; })); for (const k of have) if (!want.has(k)) await c.delete(k); for (const w of want) if (!have.has(w)) await c.add(w).catch(() => {}); }
+    localStorage.setItem('tank.synced', String(Date.now()));
+  } catch { /* next time */ } finally { syncing = false; }
+}
+
+// ---------- words
+export const n = (v: number) => v.toLocaleString('en-US');
+export const count = (v: number, one: string, many = one + 's') => `${n(v)} ${v === 1 ? one : many}`;
+export const day = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+export const PRIORITY = ['High', 'Middle', 'Low', 'No'];
+export const bytes = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
