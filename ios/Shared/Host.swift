@@ -93,7 +93,10 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         switch cmd {
         case "config":
             var o: [String: Any] = ["server": files.server, "token": files.token]
-            if let i = input { o["shared"] = ["url": i.url as Any, "text": i.text as Any, "files": i.files.enumerated().map { ["name": $1.name, "type": $1.type, "path": "/shared/\($0)"] }].compactMapValues { v -> Any? in if case Optional<Any>.none = v { return nil }; return v is NSNull ? nil : v } }
+            if let i = input {
+                var x: [String: Any] = ["files": i.files.enumerated().map { ["name": $1.name, "type": $1.type, "path": "/shared/\($0)"] }]
+                if let u = i.url { x["url"] = u }; if let t = i.text { x["text"] = t }; o["shared"] = x
+            }
             return (o, nil)
         case "remember": files.server = b["server"] as? String ?? ""; files.token = b["token"] as? String ?? ""; if !files.token.isEmpty { Vault.save(files.server, files.token) }; return (true, nil)
         case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)
