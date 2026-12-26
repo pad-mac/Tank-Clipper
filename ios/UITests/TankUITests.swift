@@ -16,16 +16,22 @@ final class TankUITests: XCTestCase {
     }
     private func total() -> Int { let t = ask("/api/login", nil, ["password": "correct horse"])["token"] as? String; return ask("/api/home", t)["total"] as? Int ?? -1 }
 
+    /// A slow simulator can miss the first tap, so typing waits until the keyboard is really there.
+    private func type(_ text: String, into field: XCUIElement, of app: XCUIApplication) {
+        for _ in 0..<6 { field.tap(); if app.keyboards.firstMatch.waitForExistence(timeout: 5) { break } }
+        wait(1); field.typeText(text)
+    }
+
     func test1SignIn() {
         let app = XCUIApplication(); app.launch()
         let host = app.textFields["Server address"].firstMatch; XCTAssertTrue(host.waitForExistence(timeout: 60), "The sign-in did not appear"); shot("1-sign-in")
-        host.tap(); wait(1); host.typeText(env["TANK_SERVER"] ?? ""); shot("2-keyboard")
-        let pass = app.secureTextFields["Password"].firstMatch; pass.tap(); wait(0.5); pass.typeText("correct horse\n")
+        type(env["TANK_SERVER"] ?? "", into: host, of: app); shot("2-keyboard")
+        let pass = app.secureTextFields["Password"].firstMatch; type("correct horse\n", into: pass, of: app)
         let surface = app.staticTexts["Surface"].firstMatch; XCTAssertTrue(surface.waitForExistence(timeout: 30), "Surface did not appear"); wait(3); shot("3-surface")
         app.swipeUp(); shot("4-scrolling"); app.links["Categories and currents"].firstMatch.tap(); wait(2); shot("5-index")
         app.links.matching(NSPredicate(format: "label BEGINSWITH 'Books'")).firstMatch.tap(); wait(2); shot("6-books")
         app.buttons["Add"].firstMatch.tap(); wait(2); shot("7-add")
-        let box = app.textViews["A link or some words"].firstMatch; if box.waitForExistence(timeout: 5) { box.tap(); box.typeText("Typed on the phone"); app.buttons["Continue"].firstMatch.tap(); wait(2); shot("8-picker"); let find = app.textFields["Find or create a category or current"].firstMatch; find.tap(); find.typeText("im"); wait(1); shot("9-find") }
+        let box = app.textViews["A link or some words"].firstMatch; if box.waitForExistence(timeout: 5) { type("Typed on the phone", into: box, of: app); app.buttons["Continue"].firstMatch.tap(); wait(2); shot("8-picker"); let find = app.textFields["Find or create a category or current"].firstMatch; type("im", into: find, of: app); wait(1); shot("9-find") }
         app.terminate(); app.launch(); XCTAssertTrue(app.staticTexts["Surface"].firstMatch.waitForExistence(timeout: 30), "The sign-in was not remembered")
     }
     private func skip(_ app: XCUIApplication) { for name in ["Continue", "Not Now", "Get Started", "Close"] where app.buttons[name].firstMatch.exists { app.buttons[name].firstMatch.tap(); wait(1) } }
