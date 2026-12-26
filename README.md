@@ -1,5 +1,62 @@
 # Tank
 
-A self-hosted place for everything you save: posts, images, books, people, objects.
+A self-hosted place for what you find: posts, threads, books, people, pictures, links, thoughts. New things float on the **Surface** and slowly sink into the **Depth**. **Categories** say what something is, **Currents** say what it belongs to.
 
-This repository holds code only. Your content, keys and server address never go in here.
+Runs on your own small server, with a web app and an iPhone app with a share menu. Works without AI.
+
+## Install the server
+
+You need an Ubuntu server with nothing else on ports 80 and 443, and a domain with an A record pointing to it. Then, on the server:
+
+```
+curl -fsSL https://github.com/pad-mac/tank-clipper/releases/latest/download/install.sh | sudo bash
+```
+
+It installs Docker, asks for your domain, gets a certificate and prints a link. Open the link and choose a password.
+
+| | |
+|---|---|
+| `tank update` | get the newest version; goes back by itself if it does not start |
+| `tank export [file]` | save everything into one zip |
+| `tank restore <file>` | replace everything with an export |
+| `tank password` | choose a new password, signs out every device |
+
+Everything lives in `/opt/tank/data`.
+
+## iPhone
+
+In [SideStore](https://sidestore.io) add this source and install Tank from it:
+
+```
+https://github.com/pad-mac/tank-clipper/releases/latest/download/sidestore.json
+```
+
+Or open `Tank.ipa` from the [latest release](https://github.com/pad-mac/tank-clipper/releases/latest) with SideStore. Tank counts as two apps there, itself and its share menu. Enter your server address and password once. In the share menu, scroll the row of apps to the end, tap More and add Tank to your favourites.
+
+## Backup
+
+Settings, **Export and restore** writes one zip with the whole database, the original files, a readable list of every entry (`readable/items.jsonl`) and a `bookmarks.html` that every browser can open. The same zip brings everything back, on this server or a new one. The export holds everything, so keep it private.
+
+For a regular copy, add a line like this to root's crontab and fetch the file from elsewhere:
+
+```
+17 4 * * 0 /usr/local/bin/tank export /root/tank-weekly.zip
+```
+
+## Good to know
+
+- Posts from X are read through [FxEmbed](https://github.com/FxEmbed/FxEmbed), books through Open Library, people through Wikipedia. Those services see which link or name was looked up.
+- X shows a thread's replies only in part from outside. Tank keeps the 20 most liked comments and the author's own replies it can see.
+- Raindrop imports with a test token, Eagle by choosing the library folder in a browser on your computer. Both keep their dates.
+
+## Working on it
+
+```
+cd server && npm ci && npm run dev     # port 8080
+cd web && npm ci && npm run dev        # talks to the server above
+cd server && npm test
+```
+
+The iPhone project is made with [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `ios/project.yml`; the interface is the web build copied to `ios/Web`. GitHub Actions builds and tests all of it. A tag `v…` or `[release]` in a commit message makes a release.
+
+Fonts: Intern (SIL OFL 1.1), Selectric (SIL OFL), Source Serif 4 (SIL OFL). Their licences are in `web/src/fonts`.
