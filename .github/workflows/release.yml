@@ -1,0 +1,16 @@
+name: Release
+on:
+  push:
+    branches: ["claude/**", main]
+    tags: ["v*"]
+jobs:
+  probe:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          ls /Applications | grep -i xcode
+          xcodebuild -version
+          xcrun simctl list runtimes | tail -5
+          xcrun simctl list devices available | grep -i iphone | head
+          which xcodegen || true
