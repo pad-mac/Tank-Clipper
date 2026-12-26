@@ -25,7 +25,7 @@ export function useLoad<T>(path: string | null, key?: string) {
 const dark = matchMedia('(prefers-color-scheme: dark)'); let worn: Prefs = { tone: 'dark', font: 'selectric', size: 100, fontName: '' }; let face: FontFace | null = null, faceOf = '';
 export function dress(p: Prefs) {
   worn = p; const r = document.documentElement, light = p.tone === 'light' || (p.tone === 'system' && !dark.matches); r.dataset.tone = light ? 'light' : 'dark'; r.dataset.font = p.font; r.style.setProperty('--ts', String(p.size / 100));
-  document.querySelector('meta[name=theme-color]')?.setAttribute('content', light ? '#efefef' : '#282828'); if (native) void ask('tone', { light }).catch(() => {}); try { localStorage.setItem('tank.look', JSON.stringify(p)); } catch { /* private mode */ }
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', light ? '#efefef' : '#282828'); if (native) void ask('tone', { tone: p.tone }).catch(() => {}); try { localStorage.setItem('tank.look', JSON.stringify(p)); } catch { /* private mode */ }
   if (p.font === 'own' && faceOf !== p.fontName) { faceOf = p.fontName; const f = new FontFace('Own', `url(/api/font?${encodeURIComponent(p.fontName)})`); f.load().then(() => { if (face) document.fonts.delete(face); face = f; document.fonts.add(f); }, () => { faceOf = ''; }); }
 }
 dark.addEventListener('change', () => dress(worn)); try { const l = localStorage.getItem('tank.look'); if (l) dress(JSON.parse(l)); } catch { /* first visit */ }

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync, readFileSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Transform } from 'node:stream';
@@ -36,7 +36,9 @@ async function palette(file: string) {
 async function settle(tmp: string, hash: string, kind: 'image' | 'video', type: string) {
   let mime = type, w: number | null = null, h: number | null = null, pal: string[] | null = null;
   if (kind === 'image') {
-    const m = await sharp(tmp, { failOn: 'none' }).metadata();
+    let m = await sharp(tmp, { failOn: 'none' }).metadata();
+    /* iPhone originals (HEIC): most browsers cannot show them, so they are kept as a high quality JPEG. */
+    if (m.format === 'heif' && m.compression !== 'av1') { const { default: heic } = await import('heic-convert'); const j = Buffer.from(await heic({ buffer: readFileSync(tmp) as any, format: 'JPEG', quality: 0.93 })); writeFileSync(tmp, j); hash = createHash('sha256').update(j).digest('hex'); m = await sharp(tmp, { failOn: 'none' }).metadata(); }
     const f = m.format as string; mime = f === 'svg' ? 'image/svg+xml' : f === 'heif' ? (m.compression === 'av1' ? 'image/avif' : 'image/heif') : `image/${f}`;
     if (!EXT[mime]) throw new Error('That picture format is not supported');
     const turned = (m.orientation ?? 1) >= 5; w = (turned ? m.height : m.width) ?? null; h = (turned ? m.width : m.height) ?? null;

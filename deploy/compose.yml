@@ -1,0 +1,22 @@
+name: tank
+services:
+  tank:
+    image: tank:current
+    restart: unless-stopped
+    init: true
+    environment:
+      TANK_SETUP_CODE: ${TANK_SETUP_CODE:-}
+    volumes:
+      - ./data:/data
+    logging: &log { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      TANK_DOMAIN: ${TANK_DOMAIN}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy:/data
+    depends_on: [tank]
+    logging: *log

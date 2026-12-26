@@ -1,16 +1,89 @@
-name: Release
+name: Build and release
 on:
   push:
-    branches: ["claude/**", main]
+    branches: [main, "claude/**"]
     tags: ["v*"]
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: "${{ github.ref }}", cancel-in-progress: true }
+env:
+  VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v0.1.{0}', github.run_number) }}
 jobs:
-  probe:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: cd web && npm ci --no-audit --no-fund && npm run build
+      - run: cd server && npm ci --no-audit --no-fund && npm run check && npm test
+
+  server:
+    strategy: { matrix: { include: [{ arch: amd64, on: ubuntu-24.04 }, { arch: arm64, on: ubuntu-24.04-arm }] } }
+    runs-on: ${{ matrix.on }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg VERSION=$VERSION -t tank:release-${{ matrix.arch }} .
+      - name: Start it once
+        run: |
+          docker run -d --name t -p 8080:8080 tank:release-${{ matrix.arch }}
+          for i in $(seq 30); do curl -fs localhost:8080/api/health && break; sleep 1; done
+          curl -fsS localhost:8080/ | grep -q '<title>Tank'
+          node .github/scripts/seed.mjs http://localhost:8080 || (cd server && npm ci --omit=dev --no-audit --no-fund && node ../.github/scripts/seed.mjs http://localhost:8080)
+          docker exec t node src/cli.ts export /tmp/x.zip
+      - run: docker save tank:release-${{ matrix.arch }} | gzip -9 > tank-server-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        with: { name: "server-${{ matrix.arch }}", path: "tank-server-*.tar.gz", compression-level: 0, retention-days: 3 }
+
+  iphone:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
       - run: |
-          ls /Applications | grep -i xcode
-          xcodebuild -version
-          xcrun simctl list runtimes | tail -5
-          xcrun simctl list devices available | grep -i iphone | head
-          which xcodegen || true
+          (cd web && npm ci --no-audit --no-fund && npm run build) & (cd server && npm ci --no-audit --no-fund) & brew install xcodegen >/dev/null & wait
+          cp -R web/dist ios/Web; rm -f ios/Web/sw.js ios/Web/manifest.webmanifest
+          cd ios && sed -i '' "s/MARKETING_VERSION: \"0.1.0\"/MARKETING_VERSION: \"${VERSION#v}\"/; s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"${{ github.run_number }}\"/" project.yml && xcodegen generate
+      - name: Build Tank.ipa
+        run: |
+          cd ios && xcodebuild -project Tank.xcodeproj -scheme Tank -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E "error|warning: |BUILD" || true
+          A=build/Build/Products/Release-iphoneos/Tank.app; test -d "$A/PlugIns/TankShare.appex/Web"
+          # Not a real signature: it only carries the rights the app needs, so SideStore can sign it with yours.
+          codesign -f -s - --entitlements Share/TankShare.entitlements "$A/PlugIns/TankShare.appex"; codesign -f -s - --entitlements App/Tank.entitlements "$A"
+          codesign -d --entitlements - "$A" 2>&1 | grep -q group.app.tank.shared
+          mkdir -p Payload && cp -R "$A" Payload/ && zip -qry ../Tank.ipa Payload && ls -la ../Tank.ipa
+      - uses: actions/upload-artifact@v4
+        with: { name: iphone, path: Tank.ipa, compression-level: 0, retention-days: 3 }
+      - name: Try it in a simulator
+        timeout-minutes: 25
+        run: |
+          (cd server && TANK_DATA=/tmp/tank PORT=8099 nohup node src/main.ts > /tmp/server.log 2>&1 &) ; sleep 3; node .github/scripts/seed.mjs http://127.0.0.1:8099
+          cd ios; export TEST_RUNNER_TANK_SERVER=http://127.0.0.1:8099
+          set +e; xcodebuild test -project Tank.xcodeproj -scheme Tank -destination 'platform=iOS Simulator,name=iPhone 16 Pro' -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?
+          grep -E "error:|passed|failed|\*\* TEST" /tmp/test.log | head -40; xcrun xcresulttool export attachments --path out.xcresult --output-path shots; ls shots | head -50; cat /tmp/server.log | tail -20
+          curl -s -X POST 127.0.0.1:8099/api/login -H 'content-type: application/json' -H 'origin: http://127.0.0.1:8099' -d '{"password":"correct horse"}' | sed 's/.*"token":"\([^"]*\)".*/\1/' > /tmp/t; curl -s "127.0.0.1:8099/api/items?limit=4" -H "authorization: Bearer $(cat /tmp/t)" | cut -c1-1500
+          exit $R
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: |
+            ios/shots
+            /tmp/test.log
+          retention-days: 7
+
+  release:
+    needs: [check, server, iphone]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[release]')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - env: { GH_TOKEN: "${{ github.token }}", BUILD: "${{ github.run_number }}" }
+        run: |
+          mkdir out; mv got/server-*/*.tar.gz got/iphone/Tank.ipa out/; cp deploy/{install.sh,compose.yml,Caddyfile,tank} out/; cp web/public/icon-512.png out/icon.png
+          node .github/scripts/source.mjs out/Tank.ipa "$VERSION" "$GITHUB_REPOSITORY"; mv sidestore.json out/
+          (cd out && sha256sum * > SHA256SUMS); ls -la out
+          gh release create "$VERSION" out/* --target "$GITHUB_SHA" --title "Tank $VERSION" --notes-file .github/notes.md --latest

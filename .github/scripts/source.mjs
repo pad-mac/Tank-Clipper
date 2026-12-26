@@ -1,0 +1,7 @@
+// The file SideStore reads to find Tank and its updates.
+import { createHash } from 'node:crypto'; import { readFileSync, writeFileSync } from 'node:fs';
+const [ipa, tag, repo] = process.argv.slice(2), b = readFileSync(ipa), base = `https://github.com/${repo}`, at = `${base}/releases/download/${tag}`;
+writeFileSync('sidestore.json', JSON.stringify({ name: 'Tank', identifier: 'app.tank.source', subtitle: 'Self-hosted memory', iconURL: `${at}/icon.png`, website: base, apps: [{
+  name: 'Tank', bundleIdentifier: 'app.tank.clipper', developerName: 'Tank', subtitle: 'Save it, let it sink, find it again', localizedDescription: 'The iPhone app for your own Tank server, with a share menu.', iconURL: `${at}/icon.png`, tintColor: '#8a8a8a', category: 'utilities',
+  versions: [{ version: tag.replace(/^v/, ''), buildVersion: process.env.BUILD ?? '1', date: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), localizedDescription: `Tank ${tag}`, downloadURL: `${at}/Tank.ipa`, size: b.length, sha256: createHash('sha256').update(b).digest('hex'), minOSVersion: '17.0' }],
+  appPermissions: { entitlements: ['com.apple.security.application-groups'], privacy: { NSCameraUsageDescription: 'Take a picture and save it to Tank.', NSMicrophoneUsageDescription: 'Record sound with a video for Tank.', NSLocalNetworkUsageDescription: 'Only used when your Tank server is in your own network.' } } }], news: [] }, null, 2));

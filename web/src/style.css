@@ -130,7 +130,7 @@ h1, h2, h3, p { margin: 0; font-weight: 400; }
   .shell { display: grid; grid-template-columns: 240px minmax(0, 1fr) auto; background: var(--mid); }
   .side { padding: 20px 12px; border-right: 1px solid var(--line); background: var(--flat); display: flex; flex-direction: column; gap: 24px; overflow-y: auto; } .side nav { display: flex; flex-direction: column; gap: 2px; } .side a, .side button.go { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 44px; padding: 0 12px; border-radius: 12px; color: var(--ink2); } .side [aria-current] { background: var(--panel2); color: var(--ink); font-weight: 500; } .side h2 { padding: 0 12px 6px; } .side svg { flex: none; }
   .mainpart { position: relative; min-width: 0; } .pad { padding: 24px 28px 64px; max-width: 760px; margin: 0 auto; } .pad.wide { max-width: none; } .foot { display: none; }
-  .veil { align-items: center; } .note { bottom: 28px; } .gauge > div, .thumb { top: 40px; bottom: 40px; }
+  .veil { align-items: center; } .note { bottom: 104px; } .gauge > div, .thumb { top: 40px; bottom: 40px; }
   .insp .pill { flex: 1 1 0; }
   .insp { width: 300px; border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; overflow-y: auto; }
   .books { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 28px 20px; } .cols { gap: 20px; } .cols > div { gap: 20px; }

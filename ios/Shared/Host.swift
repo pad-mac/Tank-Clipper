@@ -1,0 +1,115 @@
+import CryptoKit
+import UIKit
+import UniformTypeIdentifiers
+import WebKit
+
+struct SharedFile { let name: String; let type: String; let url: URL }
+struct SharedInput { var url: String?; var text: String?; var files: [SharedFile] = [] }
+
+/// Serves the bundled interface, and the pictures from your server through a cache on this device.
+final class Files: NSObject, WKURLSchemeHandler {
+    static let scheme = "tank-app"
+    var server = "", token = "", input = SharedInput()
+    private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
+    static let seen = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("media", isDirectory: true)
+    static let kept = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("kept", isDirectory: true)
+    private let net: URLSession = { let c = URLSessionConfiguration.default; c.urlCache = nil; c.httpCookieStorage = nil; c.timeoutIntervalForRequest = 60; return URLSession(configuration: c) }()
+
+    static func key(_ path: String) -> String { SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined() }
+    static func ready() { for d in [seen, kept] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }; var k = kept, v = URLResourceValues(); v.isExcludedFromBackup = true; try? k.setResourceValues(v) }
+
+    func request(_ path: String) throws -> URLRequest {
+        guard let u = URL(string: server + path) else { throw URLError(.badURL) }
+        var r = URLRequest(url: u); r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization"); return r
+    }
+    /// A file from the server. Pictures never change, so what was fetched once is served from this device.
+    func media(_ path: String, keep: Bool = false) async throws -> (Data, String) {
+        let k = Self.key(server + path), type = { (d: Data) in Self.sniff(d) }
+        for dir in [Self.kept, Self.seen] { let f = dir.appendingPathComponent(k); if let d = try? Data(contentsOf: f, options: .mappedIfSafe) { if keep, dir == Self.seen { try? d.write(to: Self.kept.appendingPathComponent(k)) }; return (d, type(d)) } }
+        let (d, r) = try await net.data(for: request(path)); guard let h = r as? HTTPURLResponse, h.statusCode == 200 else { throw URLError(.badServerResponse) }
+        if !path.contains("s=o") { try? d.write(to: (keep ? Self.kept : Self.seen).appendingPathComponent(k), options: .atomic) }
+        return (d, h.value(forHTTPHeaderField: "Content-Type") ?? type(d))
+    }
+    private static func sniff(_ d: Data) -> String { let h = [UInt8](d.prefix(12)); guard h.count == 12 else { return "application/octet-stream" }; if h[0] == 0xFF, h[1] == 0xD8 { return "image/jpeg" }; if h[0] == 0x89 { return "image/png" }; if h[0] == 0x47 { return "image/gif" }; if h[8] == 0x57 { return "image/webp" }; if h[4] == 0x66 { return "image/avif" }; return h[0] == 0x3C ? "image/svg+xml" : "font/ttf" }
+
+    func webView(_ v: WKWebView, start task: WKURLSchemeTask) {
+        let id = ObjectIdentifier(task), url = task.request.url!, path = url.path
+        running[id] = Task { @MainActor in
+            do {
+                let data: Data, type: String
+                if path.hasPrefix("/media/") || path == "/api/font" { (data, type) = try await media(path + (url.query.map { "?\($0)" } ?? "")) }
+                else if path.hasPrefix("/shared/"), let i = Int(path.dropFirst(8)), input.files.indices.contains(i) { data = try Data(contentsOf: input.files[i].url, options: .mappedIfSafe); type = input.files[i].type }
+                else {
+                    let f = Bundle.main.bundleURL.appendingPathComponent("Web").appendingPathComponent(path == "/" ? "index.html" : path).standardizedFileURL
+                    guard f.path.hasPrefix(Bundle.main.bundleURL.appendingPathComponent("Web").standardizedFileURL.path) else { throw URLError(.noPermissionsToReadFile) }
+                    data = try Data(contentsOf: f); type = ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "svg": "image/svg+xml", "woff2": "font/woff2", "png": "image/png", "webmanifest": "application/manifest+json"][f.pathExtension] ?? "application/octet-stream"
+                }
+                guard running[id] != nil else { return }
+                task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": type, "Content-Length": "\(data.count)", "Access-Control-Allow-Origin": "*", "Cache-Control": path.hasPrefix("/media/") ? "max-age=86400" : "no-cache"])!); task.didReceive(data); task.didFinish()
+            } catch { if running[id] != nil { task.didFailWithError(error) } }
+            running[id] = nil
+        }
+    }
+    func webView(_ v: WKWebView, stop task: WKURLSchemeTask) { let id = ObjectIdentifier(task); running[id]?.cancel(); running[id] = nil }
+
+    /// Makes sure everything marked "Keep offline" is on this device, and nothing else.
+    func keep(_ ids: [String]) async {
+        let paths = ids.flatMap { ["/media/\($0)?s=s", "/media/\($0)?s=m"] }, want = Set(paths.map { Self.key(server + $0) })
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: Self.kept.path)) ?? [] where !want.contains(f) { try? FileManager.default.removeItem(at: Self.kept.appendingPathComponent(f)) }
+        for p in paths where !FileManager.default.fileExists(atPath: Self.kept.appendingPathComponent(Self.key(server + p)).path) { _ = try? await media(p, keep: true) }
+    }
+    static func trim(_ limit: Int = 600_000_000) {
+        DispatchQueue.global(qos: .utility).async {
+            let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey], all = ((try? FileManager.default.contentsOfDirectory(at: seen, includingPropertiesForKeys: keys)) ?? []).compactMap { f -> (URL, Date, Int)? in guard let v = try? f.resourceValues(forKeys: Set(keys)) else { return nil }; return (f, v.contentModificationDate ?? .distantPast, v.fileSize ?? 0) }.sorted { $0.1 > $1.1 }
+            var sum = 0; for (f, _, size) in all { sum += size; if sum > limit { try? FileManager.default.removeItem(at: f) } }
+        }
+    }
+    func export(_ path: String) async throws -> URL {
+        var r = try request(path); r.timeoutInterval = 3600; let (tmp, res) = try await net.download(for: r); guard let h = res as? HTTPURLResponse, h.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let to = FileManager.default.temporaryDirectory.appendingPathComponent(res.suggestedFilename ?? "tank.zip"); try? FileManager.default.removeItem(at: to); try FileManager.default.moveItem(at: tmp, to: to); return to
+    }
+}
+
+/// The interface in a native frame. Used by the app and by the share menu.
+class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
+    let files = Files(); private(set) var web: WKWebView!; var input: SharedInput?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
+    private static let ground = UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0.937, alpha: 1) : UIColor(white: 0.157, alpha: 1) }
+
+    override func viewDidLoad() {
+        super.viewDidLoad(); Files.ready(); (files.server, files.token) = Vault.load(); if let input { files.input = input }
+        let c = WKWebViewConfiguration(); c.setURLSchemeHandler(files, forURLScheme: Files.scheme); c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "tank"); c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = []
+        web = WKWebView(frame: view.bounds, configuration: c); web.autoresizingMask = [.flexibleWidth, .flexibleHeight]; web.isOpaque = false; web.backgroundColor = Self.ground; web.underPageBackgroundColor = Self.ground; view.backgroundColor = Self.ground
+        web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false; web.allowsBackForwardNavigationGestures = input == nil; web.allowsLinkPreview = false; web.navigationDelegate = self; web.uiDelegate = self
+        #if DEBUG
+        web.isInspectable = true
+        #endif
+        view.addSubview(web); overrideUserInterfaceStyle = [1: .light, 2: .dark][UserDefaults.standard.integer(forKey: "tone")] ?? .unspecified; start()
+    }
+    func start() { loaded = false; web.load(URLRequest(url: URL(string: "\(Files.scheme)://app/index.html")!)) }
+    func open(_ link: String) { guard loaded, let d = try? JSONEncoder().encode([link]), let s = String(data: d, encoding: .utf8) else { waiting = link; return }; web.evaluateJavaScript("window.tankOpen && window.tankOpen(...\(s))") }
+
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) async -> (Any?, String?) {
+        guard m.frameInfo.isMainFrame, m.frameInfo.securityOrigin.protocol == Files.scheme, let b = m.body as? [String: Any], let cmd = b["cmd"] as? String else { return (nil, "Not allowed") }
+        switch cmd {
+        case "config":
+            var o: [String: Any] = ["server": files.server, "token": files.token]
+            if let i = input { o["shared"] = ["url": i.url as Any, "text": i.text as Any, "files": i.files.enumerated().map { ["name": $1.name, "type": $1.type, "path": "/shared/\($0)"] }].compactMapValues { v -> Any? in if case Optional<Any>.none = v { return nil }; return v is NSNull ? nil : v } }
+            return (o, nil)
+        case "remember": files.server = b["server"] as? String ?? ""; files.token = b["token"] as? String ?? ""; if !files.token.isEmpty { Vault.save(files.server, files.token) }; return (true, nil)
+        case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)
+        case "tone": let t = b["tone"] as? String, s: UIUserInterfaceStyle = t == "light" ? .light : t == "dark" ? .dark : .unspecified; overrideUserInterfaceStyle = s; UserDefaults.standard.set(s.rawValue, forKey: "tone"); return (true, nil)
+        case "open": if let s = b["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme) { leave(u) }; return (true, nil)
+        case "copy": UIPasteboard.general.string = b["text"] as? String; return (true, nil)
+        case "keep": let ids = b["media"] as? [String] ?? []; Task { await files.keep(ids) }; return (true, nil)
+        case "done": if b["saved"] as? Bool == true { UINotificationFeedbackGenerator().notificationOccurred(.success) }; finished?(b["saved"] as? Bool ?? false); return (true, nil)
+        case "export":
+            do { let f = try await files.export(b["path"] as? String ?? "/api/export"), a = UIActivityViewController(activityItems: [f], applicationActivities: nil); a.popoverPresentationController?.sourceView = view; a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1); present(a, animated: true); return (true, nil) } catch { return (nil, "The export did not come through") }
+        default: return (nil, "Unknown")
+        }
+    }
+    func leave(_ u: URL) { }
+    func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy { guard let u = a.request.url else { return .cancel }; if u.scheme == Files.scheme || u.scheme == "about" { return .allow }; if a.navigationType == .linkActivated { leave(u) }; return .cancel }
+    func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { if let u = a.request.url { leave(u) }; return nil }
+    func webView(_ v: WKWebView, didFinish n: WKNavigation!) { loaded = true; if let w = waiting { waiting = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.open(w) } } }
+    func webViewWebContentProcessDidTerminate(_ v: WKWebView) { start() }
+}

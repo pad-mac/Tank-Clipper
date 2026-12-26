@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Look after Tank on this server.
+set -euo pipefail
+DIR=/opt/tank; REPO=pad-mac/tank-clipper
+[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+# Paths are meant from where you are, not from Tank's own folder.
+hand=''; case "${1:-}" in export) hand=$(realpath -m "${2:-tank-$(date +%F).zip}") ;; restore) hand=$(realpath -m "${2:-}") ;; esac; cd "$DIR"
+dc() { docker compose "$@"; }
+case "${1:-}" in
+  update) curl -fsSL "https://github.com/$REPO/releases/latest/download/install.sh" | bash -s -- --update ;;
+  export)
+    out=$hand; part=".export-$$.zip"
+    trap 'rm -f "$DIR/data/tmp/$part"' EXIT; dc exec -T tank node src/cli.ts export "/data/tmp/$part" ${3:+"$3"}
+    mkdir -p "$(dirname "$out")"; mv "$DIR/data/tmp/$part" "$out"; chmod 600 "$out"; chown "${SUDO_UID:-0}:${SUDO_GID:-0}" "$out"; echo "Saved to $out ($(du -h "$out" | cut -f1))" ;;
+  restore)
+    [ -f "$hand" ] || { echo "Usage: tank restore <export.zip>"; exit 1; }; part=".restore-$$.zip"
+    trap 'cd "$DIR"; rm -f "data/tmp/$part"; docker compose up -d --quiet-pull tank' EXIT
+    install -o 1000 -g 1000 -m 600 "$hand" "data/tmp/$part"; dc stop tank; dc run --rm -T --no-deps tank node src/cli.ts restore "/data/tmp/$part" ;;
+  password) printf 'New password: '; read -rs p </dev/tty; echo; dc exec -T tank node src/cli.ts password "$p" ;;
+  start) dc up -d ;; stop) dc stop ;; status) dc ps ;; logs) dc logs --tail 100 "${@:2}" ;;
+  *) cat <<'T'
+tank update             get the newest version
+tank export [file]      save everything into one zip (add --no-media after the file for texts only)
+tank restore <file>     replace everything with an export
+tank password           choose a new password, signs out every device
+tank status | logs | start | stop
+T
+  ;;
+esac

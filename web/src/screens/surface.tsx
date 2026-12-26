@@ -23,14 +23,14 @@ function Part({ k, at, size, b, now, width }: { k: string; at: number; size: num
 const parts = (c: number, cols: number) => { const size = Math.floor(PART / cols) * cols; return Array.from({ length: Math.ceil(c / size) }, (_, i) => ({ at: i * size, size: Math.min(size, c - i * size) })); };
 
 export function Surface({ away, on, picked, first }: { away: boolean; on?: (i: Card) => void; picked?: string; first?: (i: Card) => void }) {
-  const stamp = useStamp(), wide = useWide(), off = useOffline(), [now, setNow] = useState(Date.now()), [top, setTop] = useState<Top | null>(null), [d, setD] = useState<Depths | null>(null), [err, fail] = useState(''), [page, width] = useWidth<HTMLDivElement>(), scroll = useRef<HTMLDivElement>(null), more = useRef<HTMLDivElement>(null), busy = useRef(false);
+  const stamp = useStamp(), wide = useWide(), off = useOffline(), [now, setNow] = useState(Date.now()), [top, setTop] = useState<Top | null>(null), [d, setD] = useState<Depths | null>(null), [err, fail] = useState(''), [page, width] = useWidth<HTMLDivElement>(), scroll = useRef<HTMLDivElement>(null), more = useRef<HTMLDivElement>(null), busy = useRef(false), held = useRef(0); held.current = top?.items.length ?? 0;
   useEffect(() => {
     const t = Date.now(); let live = true; fail('');
-    Promise.all([read<Top>(`/api/surface?now=${t}&since=${since()}`, 'surface'), read<Depths>(`/api/depth?now=${t}`, 'depths')]).then(([a, b]) => { if (!live) return; setNow(t); setTop(a); setD(b); if (a.items[0]) first?.(a.items[0]); }, (e) => live && fail(e.message));
+    Promise.all([read<Top>(`/api/surface?now=${t}&since=${since()}&limit=${Math.max(60, Math.min(200, held.current))}`, 'surface'), read<Depths>(`/api/depth?now=${t}`, 'depths')]).then(([a, b]) => { if (!live) return; setNow(t); setTop(a); setD(b); if (a.items[0]) first?.(a.items[0]); }, (e) => live && fail(e.message));
     return () => { live = false; };
   }, [stamp]);
   /* Come back after a while and today's things are there. */
-  useEffect(() => { let left = Date.now(); const f = () => { if (document.hidden) left = Date.now(); else if (Date.now() - left > 60_000 && !(scroll.current && scroll.current.scrollTop > 400)) touch(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
+  useEffect(() => { let left = Date.now(); const f = () => { if (document.hidden) left = Date.now(); else if (Date.now() - left > 4000) touch(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
   const next = useCallback(async () => { if (busy.current || !top || top.items.length >= top.total) return; busy.current = true; try { const m = await read<Top>(`/api/surface?now=${now}&since=${since()}&offset=${top.items.length}`, `surface:${top.items.length}`); const have = new Set(top.items.map((i) => i.id)); setTop({ ...top, items: [...top.items, ...m.items.filter((i) => !have.has(i.id))], total: m.items.length ? m.total : top.items.length }); } catch (e) { oops(e); } finally { busy.current = false; } }, [top, now]);
   useEffect(() => { const el = more.current; if (!el) return; const o = new IntersectionObserver(([e]) => e.isIntersecting && void next(), { rootMargin: '1200px 0px' }); o.observe(el); return () => o.disconnect(); }, [next]);
 

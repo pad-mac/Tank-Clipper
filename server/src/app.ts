@@ -101,10 +101,13 @@ export async function build() {
   app.delete('/api/currents/:id', async (q) => { run('DELETE FROM currents WHERE id = ? AND user = ?', p(q), me(q)); return {}; });
 
   // ---------- pictures
+  /* A video player cannot send a sign-in along, so it gets a key for one file that ends after six hours. */
+  const plays = new Map<string, { media: string; user: string; until: number }>();
+  app.get('/api/play/:id', async (q) => { const m = mediaRow(me(q), p(q)); if (!m) throw new Bad('Not found', 404); const t = Date.now(); for (const [k, v] of plays) if (v.until < t) plays.delete(k); const key = randomBytes(24).toString('base64url'); plays.set(key, { media: m.id, user: me(q), until: t + 21_600_000 }); return { key }; });
   app.get('/media/:id', async (q, r) => {
-    const m = mediaRow(me(q), p(q)), s = String(qs(q).s ?? 'm'); if (!m) throw new Bad('Not found', 404);
+    const k = plays.get(String(qs(q).k ?? '')), u = k && k.media === p(q) && k.until > Date.now() ? k.user : me(q), m = mediaRow(u, p(q)), s = String(qs(q).s ?? 'm'); if (!m) throw new Bad('Not found', 404);
     if (!m.hash) { try { await download(m); } catch { throw new Bad('This picture could not be fetched', 502); } }
-    const row = mediaRow(me(q), p(q))!; r.header('cache-control', 'private, max-age=31536000, immutable').header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    const row = mediaRow(u, p(q))!; r.header('cache-control', 'private, max-age=31536000, immutable').header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
     if (row.kind === 'image' && s in SIZES && row.mime !== 'image/svg+xml' && !(row.mime === 'image/gif' && s === 'm')) return r.type('image/webp').send(createReadStream(await thumb(row, s)));
     const file = filePath(row.hash!, row.mime!), size = statSync(file).size, g = q.headers.range?.match(/^bytes=(\d*)-(\d*)$/); r.type(row.mime!).header('accept-ranges', 'bytes');
     if (g && (g[1] || g[2])) { const a = g[1] ? +g[1] : Math.max(0, size - +g[2]), b = g[1] && g[2] ? Math.min(+g[2], size - 1) : size - 1; if (a > b || a >= size) return r.code(416).header('content-range', `bytes */${size}`).send(); return r.code(206).header('content-range', `bytes ${a}-${b}/${size}`).header('content-length', b - a + 1).send(createReadStream(file, { start: a, end: b })); }
