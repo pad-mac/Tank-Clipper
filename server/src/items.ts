@@ -4,7 +4,7 @@ import { all, get, id, json, run, tx, type CategoryType, type Rules } from './db
 import { addJob } from './jobs.ts';
 import { addMedia, setMedia, sweep, type intake, type Media } from './media.ts';
 import { readX, under, xId, type Comment, type Post, type Shot } from './sources/x.ts';
-import { isCheck, nameFrom, readPage, site, tidy, type Given, type Why } from './sources/web.ts';
+import { handed, isCheck, nameFrom, readPage, site, tidy, type Given, type Page, type Why } from './sources/web.ts';
 import { calm } from './words.ts';
 
 export type Item = { n: number; id: string; user: string; kind: string; title: string; author: string; body: string; url: string | null; source: string; dedupe: string | null; category: string | null; priority: number; data: string; fields: string; note: string; state: string; saved: number; surfaced: number; updated: number; deleted: number | null; mine: string };
@@ -33,6 +33,12 @@ export async function draft(user: string, raw: string, given?: Given): Promise<D
   try { const d = await look(url, given); noted(user, url, d.data.how ?? 'api', d.data.why ?? 'read', d.data.why ? '' : d.title, from); delete d.data.how; return d; }
   catch (e: any) { noted(user, url, given?.how ?? (xId(url) ? 'api' : 'server'), 'failed', [e?.message, e?.cause?.code ?? e?.cause?.message].filter(Boolean).join(', '), from); throw e; }
 }
+const paged = (p: Page, url: string): Draft => ({ id: randomUUID(), url: p.url, kind: p.kind, title: p.title, author: p.author, body: p.text, source: p.site, dedupe: 'u:' + tidy(p.url), asked: dedupeOf(url), shots: p.images, data: { site: p.site, how: p.how, ...(p.blocked && { blocked: true, why: p.why }) }, at: Date.now() });
+/** Saved before the preview was ready: the page that came along is used right away, without asking the site. */
+export function quick(user: string, raw: string, given: Given): string | undefined {
+  const url = cleanUrl(raw), from = Date.now(); if (xId(url)) return; let p: Page; try { p = handed(given); } catch { return; } if (p.blocked) return;
+  const d = paged(p, url); delete d.data.how; noted(user, url, given.how, 'read', d.title, from); drafts.set(d.id, d); return d.id;
+}
 async function look(url: string, given?: Given): Promise<Draft> {
   const x = xId(url); let d: Draft;
   if (x) {
@@ -41,8 +47,7 @@ async function look(url: string, given?: Given): Promise<Draft> {
     d = { id: randomUUID(), url: t.posts[0].url, kind: 'post', title: calm(firstLine(t.posts[0].text)) || `Post by ${t.name}`, author: t.name, body: t.posts.map((p) => p.text).join('\n\n'), source: 'x.com', dedupe: 'x:' + t.posts[0].id, asked: dedupeOf(url), shots, at: Date.now(),
       data: { handle: t.handle, likes: t.likes, reposts: t.reposts, at: t.at, posts, comments: t.comments.map((c: Comment) => ({ id: c.id, name: c.name, handle: c.handle, text: c.text, likes: c.likes, at: c.at, ...(c.reply && { reply: c.reply }), ...(c.media.length && { shots: under(c.media) }) })) } };
   } else {
-    const p = await readPage(url, given);
-    d = { id: randomUUID(), url: p.url, kind: p.kind, title: p.title, author: p.author, body: p.text, source: p.site, dedupe: 'u:' + tidy(p.url), asked: dedupeOf(url), shots: p.images, data: { site: p.site, how: p.how, ...(p.blocked && { blocked: true, why: p.why }) }, at: Date.now() };
+    d = paged(await readPage(url, given), url);
   }
   drafts.set(d.id, d); return d;
 }

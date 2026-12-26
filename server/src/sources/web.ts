@@ -110,7 +110,7 @@ async function visit(url: string): Promise<Page> {
   let html: string; try { html = new TextDecoder(charset).decode(raw); } catch { html = raw.toString('utf8'); } return parse(html, at);
 }
 /** A page your own device had open. The server does not have to ask the site again. */
-function handed(g: Given): Page { if (g.status === 429) return shut(g.url, 'busy'); if (g.status && g.status >= 400) return shut(g.url, g.status >= 500 ? 'down' : 'refused'); return parse(g.html, g.url, true); }
+export function handed(g: Given): Page { if (g.status === 429) return shut(g.url, 'busy'); if (g.status && g.status >= 400) return shut(g.url, g.status >= 500 ? 'down' : 'refused'); return parse(g.html, g.url, true); }
 
 export async function readPage(url: string, given?: Given): Promise<Page> {
   if (given) { let p: Page | undefined; try { p = handed(given); } catch { /* ask the site instead */ } if (p && !p.blocked) return { ...p, how: given.how }; if (given.how === 'phone') return { ...(p ?? shut(url, 'empty')), how: 'phone' }; }

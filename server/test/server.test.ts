@@ -115,6 +115,9 @@ test('a page that Safari or the iPhone read fills in what the server could not',
   const again = (await call('POST', '/api/items', { draft: q.id })).json; assert.deepEqual(again, { id: s.id, raised: true }); await idle();
   const i = (await call('GET', `/api/items/${s.id}`)).json; assert.deepEqual([i.title, i.author, i.text, i.media.length, i.media[0].ready, i.category, i.data.blocked, i.data.why], ['Geogaddi', 'Boards of Canada', '23 track album', 1, true, cats.Objects, undefined, undefined]);
   const log = (await call('GET', '/api/reads')).json.reads; assert.deepEqual(log.slice(0, 3).map((x: any) => [x.how, x.result]), [['safari', 'read'], ['phone', 'refused'], ['server', 'refused']]);
+  /* Saved faster than the preview: the page still counts. */
+  const url2 = `${origin}/shut?quick=1`, n2 = hits.length, fast = (await call('POST', '/api/items', { url: url2, page: { url: url2, html, how: 'safari' } })).json; await idle();
+  const f = (await call('GET', `/api/items/${fast.id}`)).json; assert.deepEqual([f.title, f.author, f.state, f.data.blocked], ['Geogaddi', 'Boards of Canada', 'ready', undefined]); assert.ok(!hits.slice(n2).includes('/shut')); D.run('DELETE FROM items WHERE id = ?', fast.id);
   /* A page that is a check itself does not count, and the server is asked instead. */
   assert.equal((await call('POST', '/api/preview', { url: `${origin}/page`, page: { url: `${origin}/page`, html: '<title>Client Challenge</title>', how: 'safari' } })).json.title, 'A quiet page & more');
   assert.equal((await call('POST', '/api/preview', { url, page: { url: 'file:///etc/passwd', html, how: 'safari' } })).json.blocked, true); D.run('DELETE FROM items WHERE id = ?', s.id);

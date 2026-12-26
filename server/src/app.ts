@@ -69,7 +69,7 @@ export async function build() {
     if (!out.length) throw new Bad('Choose a file'); return { files: out };
   });
   app.get('/api/uploads/:id', async (q, r) => { me(q); const f = it.uploads.get(p(q)); if (!f) throw new Bad('Not found', 404); return r.type(f.file.mime).send(createReadStream(filePath(f.file.hash, f.file.mime))); });
-  app.post('/api/items', async (q) => { const b = body(q); return it.save(me(q), { url: b.url, draft: b.draft, text: b.text, title: b.title, uploads: Array.isArray(b.uploads) ? b.uploads.slice(0, 60) : undefined, images: Array.isArray(b.images) ? b.images.map(Number) : undefined, category: b.category, currents: Array.isArray(b.currents) ? b.currents : [], priority: b.priority, split: !!b.split }); });
+  app.post('/api/items', async (q) => { const b = body(q), g = !b.draft && b.url ? given(b.page) : undefined; return it.save(me(q), { url: b.url, draft: b.draft ?? (g && it.quick(me(q), String(b.url), g)), text: b.text, title: b.title, uploads: Array.isArray(b.uploads) ? b.uploads.slice(0, 60) : undefined, images: Array.isArray(b.images) ? b.images.map(Number) : undefined, category: b.category, currents: Array.isArray(b.currents) ? b.currents : [], priority: b.priority, split: !!b.split }); });
 
   // ---------- reading
   app.get('/api/surface', async (q) => { const o = qs(q); return it.surface(me(q), now(o.now), num(o.since, Date.now() - 86_400_000, 1e15), num(o.offset, 0), num(o.limit, 60, 200)); });

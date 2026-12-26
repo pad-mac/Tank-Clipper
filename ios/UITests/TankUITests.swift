@@ -72,6 +72,8 @@ final class TankUITests: XCTestCase {
     func test4PageFromSafari() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari"); safari.launch(); wait(2); safari.open(URL(string: "http://127.0.0.1:8098/album")!)
         XCTAssertTrue(safari.staticTexts["Only for readers"].firstMatch.waitForExistence(timeout: 40)); wait(1); share(from: safari, name: "4", title: "Only for readers"); XCTAssertEqual(last("album"), "safari read")
+        /* The same with a fast finger, before the preview is there. */
+        safari.open(URL(string: "http://127.0.0.1:8098/album?fast")!); wait(4); share(from: safari, name: "4b"); XCTAssertEqual(last("album?fast"), "safari read")
     }
     /// Pasted into the app: the server is turned away, the iPhone is not.
     func test5PageFromThePhone() {
