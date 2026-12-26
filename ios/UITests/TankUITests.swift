@@ -51,7 +51,8 @@ final class TankUITests: XCTestCase {
         if !button.waitForExistence(timeout: 4) {
             labels(app); let more = app.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'more' OR label CONTAINS[c] 'more'")).firstMatch
             let tip = app.buttons["Close"].firstMatch, middle = CGVector(dx: 0.5, dy: 0.5); if tip.exists { tip.coordinate(withNormalizedOffset: middle).tap(); wait(1) }
-            if more.exists { more.coordinate(withNormalizedOffset: middle).tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.925, dy: 0.935)).tap() }; wait(2); shot("\(name)0-more")
+            for _ in 0..<5 { if more.exists { more.coordinate(withNormalizedOffset: middle).tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.925, dy: 0.935)).tap() }; if button.waitForExistence(timeout: 6) { break } }
+            shot("\(name)0-more")
         }
         guard button.waitForExistence(timeout: 6) else { labels(app); XCTFail("No share button"); return }; button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); wait(4); shot("\(name)1-share-sheet")
         let before = total(); XCTAssertGreaterThan(before, 0, "The server does not answer"); let tank = app.cells["Tank"].firstMatch
