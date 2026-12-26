@@ -17,6 +17,8 @@ jobs:
         with: { node-version: 24 }
       - run: cd web && npm ci --no-audit --no-fund && npm run build
       - run: cd server && npm ci --no-audit --no-fund && npm run check && npm test
+      - name: The installer finds Docker on every Ubuntu
+        run: for v in 22.04 24.04 26.04; do docker run --rm ubuntu:$v bash -c 'apt-get update -qq && apt-get install -s -qq docker.io docker-compose-v2 | grep -c ^Inst'; done
 
   server:
     strategy: { matrix: { include: [{ arch: amd64, on: ubuntu-24.04 }, { arch: arm64, on: ubuntu-24.04-arm }] } }

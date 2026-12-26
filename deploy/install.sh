@@ -27,7 +27,7 @@ main() {
 
   if ! docker compose version >/dev/null 2>&1; then
     say 'Installing Docker'; export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq; apt-get install -y -qq docker.io docker-compose-v2 >/dev/null; systemctl enable --now docker >/dev/null 2>&1 || true
+    apt-get update -qq; apt-get install -y -qq docker.io docker-compose-v2 >/dev/null || curl -fsSL https://get.docker.com | sh; systemctl enable --now docker >/dev/null 2>&1 || true
   fi
   if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then ufw allow 80/tcp >/dev/null; ufw allow 443 >/dev/null; fi
 
