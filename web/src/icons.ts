@@ -72,6 +72,12 @@ export const ICONS = {
     -12,
     "<rect x=\"3.5\" y=\"4\" width=\"17\" height=\"16\" rx=\"2.5\"/><path d=\"M3.5 12h17M13.5 4v8M9 12v8\"/>"
   ],
+  "stream": [
+    1,
+    -12,
+    -12,
+    "<rect x=\"4\" y=\"4\" width=\"16\" height=\"11.500\" rx=\"2.5\"/><path d=\"M5 19.750h14\"/>"
+  ],
   "grid": [
   1.0,
   -12,

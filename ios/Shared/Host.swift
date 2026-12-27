@@ -108,7 +108,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         super.viewDidLoad(); Files.ready(); (files.server, files.token) = Vault.load()
         let c = WKWebViewConfiguration(); c.setURLSchemeHandler(files, forURLScheme: Files.scheme); c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "tank"); c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = []
         web = WKWebView(frame: view.bounds, configuration: c); web.autoresizingMask = [.flexibleWidth, .flexibleHeight]; web.isOpaque = false; web.backgroundColor = Self.ground; web.underPageBackgroundColor = Self.ground; view.backgroundColor = Self.ground
-        web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false; web.allowsBackForwardNavigationGestures = gather == nil; web.allowsLinkPreview = false; web.navigationDelegate = self; web.uiDelegate = self
+        web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false; web.allowsBackForwardNavigationGestures = gather == nil; if #available(iOS 26, *) { let v = web.scrollView; for e in [v.topEdgeEffect, v.bottomEdgeEffect, v.leftEdgeEffect, v.rightEdgeEffect] { e.isHidden = true } }; web.allowsLinkPreview = false; web.navigationDelegate = self; web.uiDelegate = self
         #if DEBUG
         web.isInspectable = true
         #endif
@@ -135,11 +135,12 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
                 var x: [String: Any] = ["files": i.files.enumerated().map { ["name": $1.name, "type": $1.type, "path": "/shared/\($0)"] }]
                 if let u = i.url { x["url"] = u }; if let p = i.page { x["page"] = p }; if let t = i.text { x["text"] = t }; o["shared"] = x
             }
-            answered = true; spinner.stopAnimating()
+            if carries { o["bar"] = true }; answered = true; spinner.stopAnimating()
             return (o, nil)
         case "remember": files.server = b["server"] as? String ?? ""; files.token = b["token"] as? String ?? ""; if !files.token.isEmpty { Vault.save(files.server, files.token) }; return (true, nil)
         case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)
         case "tone": let t = b["tone"] as? String, s: UIUserInterfaceStyle = t == "light" ? .light : t == "dark" ? .dark : .unspecified; wear(s); UserDefaults.standard.set(s.rawValue, forKey: "tone"); return (true, nil)
+        case "bar": bar(b["show"] as? Bool ?? false, b["at"] as? String ?? ""); return (true, nil)
         case "press": hold(b); return (true, nil)
         case "release": press = nil; return (true, nil)
         case "share":
@@ -180,7 +181,11 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
             web.takeSnapshot(with: c) { [weak self] i, _ in guard let self, let i else { return }; if self.press?.id == p.id { self.press?.picture = i }; if self.held?.id == p.id { self.held?.picture = i } }
         }
     }
-    private func tell(_ call: String) { web.evaluateJavaScript(call, completionHandler: nil) }
+    /// Whether this frame brings its own navigation. The share menu has none.
+    var carries: Bool { false }
+    func bar(_ show: Bool, _ at: String) { }
+    func felt() { choice.selectionChanged(); choice.prepare() }
+    func tell(_ call: String) { web.evaluateJavaScript(call, completionHandler: nil) }
     func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation at: CGPoint) -> UIContextMenuConfiguration? {
         guard let p = press, p.rect.insetBy(dx: -6, dy: -6).contains(at), !p.menu.isEmpty else { return nil }
         held = p; tell("window.tankHeld && tankHeld(1)"); let c = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in guard let self else { return nil }; return UIMenu(children: p.menu.compactMap { self.part($0) }) }; c.preferredMenuElementOrder = .fixed; return c

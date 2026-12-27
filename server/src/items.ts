@@ -307,7 +307,7 @@ export function emptyTrash(user?: string, everything = false) {
 
 // ---------- reading
 type Shown = { id: string; w: number | null; h: number | null; kind: string; alt: string };
-export function cards(rows: Item[]) {
+export function cards(rows: Item[], every = false) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id), q = ids.map(() => '?').join(',');
   const pics = new Map<string, Shown[]>(), cur = new Map<string, string[]>();
@@ -315,7 +315,7 @@ export function cards(rows: Item[]) {
   for (const c of all(`SELECT item, current FROM item_currents WHERE item IN (${q})`, ...ids)) (cur.get(c.item) ?? cur.set(c.item, []).get(c.item)!).push(c.current);
   return rows.map((r) => { const d = json<any>(r.data, {}), f = json<any>(r.fields, {}), m = (pics.get(r.id) ?? []).filter((x) => x.kind === 'image'); return {
     id: r.id, kind: r.kind, title: r.title, author: r.author, url: r.url, text: (d.posts?.[0]?.text ?? r.body).slice(0, 420), source: r.source, category: r.category, currents: cur.get(r.id) ?? [], priority: r.priority, state: r.state, saved: r.saved, ...(r.deleted && { deleted: r.deleted }),
-    media: m.slice(0, 4), pics: m.length, video: (pics.get(r.id) ?? []).some((x) => x.kind === 'video') || !!d.posts?.some((p: any) => p.video), comments: d.comments?.length ?? 0, posts: d.posts?.length ?? 0, sub: f.author?.v ?? f.known?.v ?? '', year: f.year?.v ?? '', born: f.born?.v ?? '' }; });
+    media: every ? m : m.slice(0, 4), pics: m.length, video: (pics.get(r.id) ?? []).some((x) => x.kind === 'video') || !!d.posts?.some((p: any) => p.video), comments: d.comments?.length ?? 0, posts: d.posts?.length ?? 0, sub: f.author?.v ?? f.known?.v ?? '', year: f.year?.v ?? '', born: f.born?.v ?? '' }; });
 }
 const life = `CASE priority WHEN 0 THEN ${LIFE[0]} WHEN 1 THEN ${LIFE[1]} WHEN 2 THEN ${LIFE[2]} ELSE ${LIFE[3]} END`;
 export function surface(user: string, now: number, since: number, offset = 0, limit = 60) {
@@ -337,14 +337,14 @@ export function depth(user: string, now: number, key: string, offset: number, li
   return cards(all<Item>(`SELECT * FROM items WHERE ${sunk} AND ${w} ORDER BY saved DESC, n DESC LIMIT ? OFFSET ?`, ...a, limit, offset));
 }
 export const phrase = (q: string) => (q.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 12).map((w) => `"${w}"*`).join(' ');
-export function find(user: string, q: string, o: { category?: string; current?: string; pics?: boolean; offset?: number; limit?: number }) {
+export function find(user: string, q: string, o: { category?: string; current?: string; pics?: boolean; every?: boolean; offset?: number; limit?: number }) {
   const f = phrase(q), a: unknown[] = [user]; let w = 'i.user = ? AND i.deleted IS NULL';
   if (o.category === 'none') w += ' AND i.category IS NULL'; else if (o.category) { w += ' AND i.category = ?'; a.push(o.category); }
   if (o.current) { w += ' AND i.id IN (SELECT item FROM item_currents WHERE current = ?)'; a.push(o.current); }
   if (o.pics) w += " AND EXISTS (SELECT 1 FROM media m WHERE m.item = i.id AND m.kind = 'image' AND m.part = '')";
   if (q.trim() && !f) return { items: [], total: 0 };
   const from = f ? 'search s JOIN items i ON i.n = s.rowid' : 'items i'; if (f) { w += ' AND search MATCH ?'; a.push(f); }
-  return { total: get<{ c: number }>(`SELECT count(*) c FROM ${from} WHERE ${w}`, ...a)!.c, items: cards(all<Item>(`SELECT i.* FROM ${from} WHERE ${w} ORDER BY ${f ? 'bm25(search, 8, 6, 2, 1), ' : ''}i.saved DESC, i.n DESC LIMIT ? OFFSET ?`, ...a, o.limit ?? 60, o.offset ?? 0)) };
+  return { total: get<{ c: number }>(`SELECT count(*) c FROM ${from} WHERE ${w}`, ...a)!.c, ...(o.every && { pictures: get<{ c: number }>(`SELECT count(*) c FROM media m WHERE m.kind = 'image' AND m.part = '' AND m.item IN (SELECT i.id FROM ${from} WHERE ${w})`, ...a)!.c }), items: cards(all<Item>(`SELECT i.* FROM ${from} WHERE ${w} ORDER BY ${f ? 'bm25(search, 8, 6, 2, 1), ' : ''}i.saved DESC, i.n DESC LIMIT ? OFFSET ?`, ...a, o.limit ?? 60, o.offset ?? 0), o.every) };
 }
 export function detail(user: string, item: string) {
   const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) throw new Bad('Not found', 404);

@@ -1,7 +1,8 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { pic, type Card, type Current } from './api.ts';
+import { pic, type Card, type Current, type Pic } from './api.ts';
+import { draw, wave } from './flow.ts';
 import { ICONS, type Icon } from './icons.ts';
 import { back, category, placeOf, useNote } from './state.ts';
 
@@ -35,14 +36,22 @@ export const Sure = ({ title, text, act, go: f, close }: { title: string; text: 
 export function Ask({ title, value = '', hint, act = 'Save', done, close, type = 'text' }: { title: string; value?: string; hint: string; act?: string; done: (v: string) => void; close: () => void; type?: 'text' | 'password' }) { const [v, set] = useState(value), ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []); return <Sheet close={close} title={title}><form class="col" style="gap:14px" onSubmit={(e) => { e.preventDefault(); if (v.trim()) { done(v.trim()); close(); } }}><label class="field"><span class="hide">{hint}</span><input ref={ref} type={type as 'text'} value={v} placeholder={hint} onInput={(e) => set(e.currentTarget.value)} autocomplete="off" /></label><button class="pill" disabled={!v.trim()}>{act}</button></form></Sheet>; }
 export function Toast() { const n = useNote(); return n ? <div class="note" role="status"><span>{n.text}</span>{n.act && <button type="button" onClick={n.act.go}>{n.act.label}</button>}</div> : null; }
 
-/** A current's own line pattern. Left is the first save, right is today. The spread shows how much was saved then, a line is added each time it doubles, and the wave is fixed by its id. */
-export function Flow({ c, w, h, sw = 1.2, color = 'var(--ink2)', fluid }: { c: Pick<Current, 'id' | 'count' | 'acts'>; w: number; h: number; sw?: number; color?: string; fluid?: boolean }) {
-  const d = useMemo(() => {
-    let seed = 2166136261; for (const ch of c.id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619); const r = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const lines = Math.min(12, Math.max(2, Math.round(Math.log2(Math.max(4, c.count))))), wave = [0, 1, 2].map(() => [0.5 + r() * 1.2, r() * 6.283, 0.4 + r() * 0.6]), a = c.acts.length === 7 ? c.acts : Array(7).fill(0), act = (u: number) => { const q = u * 6, i = Math.min(5, Math.floor(q)), e = (1 - Math.cos(Math.PI * (q - i))) / 2; return a[i] * (1 - e) + a[i + 1] * e; };
-    return Array.from({ length: lines }, (_, i) => { const k = i / (lines - 1) - 0.5; return 'M' + Array.from({ length: 49 }, (_, j) => { const u = j / 48, s = wave.reduce((t, [f, ph, am]) => t + am * Math.sin(6.283 * f * u + ph), 0) / 3; return `${(u * w).toFixed(1)} ${(h / 2 + s * h * 0.16 + k * h * 0.74 * (0.12 + 0.88 * act(u))).toFixed(1)}`; }).join('L'); });
-  }, [c.id, c.count, c.acts.join(), w, h]);
-  return <svg aria-hidden="true" width={fluid ? '100%' : w} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" fill="none" stroke={color} stroke-width={sw} stroke-linejoin="round" style="display:block;flex:none">{d.map((p) => <path d={p} vector-effect="non-scaling-stroke" />)}</svg>;
+/* One slow clock for every swirl on screen. It stands still while nothing is in view, and for whoever asked their device for less motion. */
+const still = matchMedia('(prefers-reduced-motion: reduce)'), moving = new Set<(t: number) => void>(), inked = new Set<() => void>(); let beat = 0;
+/* It moves so slowly that fifteen steps a second are smooth. In between, the device sleeps. */
+const wake = () => { beat ||= window.setTimeout(() => requestAnimationFrame((now) => { beat = 0; moving.forEach((f) => f(now / 1000)); if (moving.size) wake(); }), 60); };
+new MutationObserver(() => inked.forEach((f) => f())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone'] });
+/** A current's own line pattern, see flow.ts. */
+export function Flow({ c, w, h, sw = 1.2, color = 'var(--ink2)', calm }: { c: Pick<Current, 'id' | 'count' | 'acts'>; w?: number; h: number; sw?: number; color?: string; calm?: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const el = ref.current!, x = el.getContext('2d')!, o = wave(c, h); let width = 0, ink = '';
+    const paint = (t: number) => { if (!width) return; x.strokeStyle = ink; x.lineWidth = sw; draw(x, o, width, h, t); }, once = () => paint(still.matches ? 0 : performance.now() / 1000), colour = () => { ink = getComputedStyle(el).color; once(); };
+    const size = new ResizeObserver(() => { const n = el.clientWidth, d = Math.min(3, devicePixelRatio || 1); if (!n || n === width) return; width = n; el.width = Math.round(n * d); el.height = Math.round(h * d); x.setTransform(d, 0, 0, d, 0, 0); colour(); }); size.observe(el);
+    const seen = new IntersectionObserver(([e]) => { if (calm || still.matches || !e.isIntersecting) return void moving.delete(paint); moving.add(paint); wake(); }); seen.observe(el); inked.add(colour);
+    return () => { size.disconnect(); seen.disconnect(); inked.delete(colour); moving.delete(paint); };
+  }, [c.id, c.count, c.acts.join(), h, sw, calm]);
+  return <canvas aria-hidden="true" ref={ref} style={`display:block;flex:none;width:${w ? `${w}px` : '100%'};height:${h}px;color:${color}`} />;
 }
 
 /** A site by its name, with the small picture it shows in the browser tab. Your server fetches it from the site and keeps it. */
@@ -53,34 +62,37 @@ export function Site({ s, size = 14, children }: { s: string; size?: number; chi
 }
 
 const words = (i: Card) => i.text || i.title;
-/** What one saved thing looks like in a flowing layout: one bubble, its pictures on top and its words below. The name is a title, its content is always Intern. */
-export function Piece({ i, on, picked, act, here }: { i: Card; on?: (i: Card) => void; picked?: boolean; act?: ComponentChildren; here?: string[] }) {
+/** What one saved thing looks like in a flowing layout: one bubble, its pictures on top, a quiet line, and its words below. The name is a title, its content is always Intern. Big is the same with more room. */
+export function Piece({ i, on, picked, here, big }: { i: Card; on?: (i: Card) => void; picked?: boolean; here?: string[]; big?: boolean }) {
   const open = (e: Event) => { if (on) { e.preventDefault(); on(i); } }, at = `#/i/${i.id}`, m = i.media, name = i.kind === 'person' ? i.title : i.kind === 'book' ? i.title || 'Untitled book' : i.kind === 'post' ? i.author : i.kind === 'link' ? i.title : ''; let body: ComponentChildren;
-  const bare = i.kind === 'person' || i.kind === 'book', text = bare ? '' : i.kind === 'link' ? i.text : words(i), sub = i.kind === 'person' ? i.sub : i.kind === 'book' ? [i.sub || i.author, i.year].filter(Boolean).join(', ') : i.source === 'You' || i.source === 'Import' ? '' : i.source, place = act === undefined ? placeOf(i, here) : '';
-  const lead = (!m.length || i.kind === 'post' || i.kind === 'link' || i.kind === 'person') && (name || text) && !(m.length && i.kind === 'post' && ['books', 'images', 'objects', 'places'].includes(category(i.category)?.type ?? '')), label = lead ? { 'aria-hidden': true, tabIndex: -1 } : {};
-  if (m.length > 1) body = <a class="four" href={at} onClick={open} {...label}>{(m.length === 3 ? m.slice(0, 2) : m).map((p) => <Img src={pic(p.id, 's')} alt={p.alt || i.title} />)}</a>;
+  const bare = i.kind === 'person' || i.kind === 'book', text = bare ? '' : i.kind === 'link' ? i.text : words(i), sub = i.kind === 'person' ? i.sub : i.kind === 'book' ? [i.sub || i.author, i.year].filter(Boolean).join(', ') : i.source === 'You' || i.source === 'Import' ? '' : i.source, place = placeOf(i, here);
+  const lead = (big || !m.length || i.kind === 'post' || i.kind === 'link' || i.kind === 'person') && (name || text) && !(!big && m.length && i.kind === 'post' && ['books', 'images', 'objects', 'places'].includes(category(i.category)?.type ?? '')), label = lead ? { 'aria-hidden': true, tabIndex: -1 } : {};
+  if (m.length > 1) body = <a class={`four${m.length === 3 && big ? ' three' : ''}`} href={at} onClick={open} {...label}>{(m.length === 3 && !big ? m.slice(0, 2) : m.slice(0, 4)).map((p) => <Img src={pic(p.id, big ? 'm' : 's')} alt={p.alt || i.title} />)}</a>;
   else if (m.length) { const r = m[0].w && m[0].h ? Math.min(1.9, Math.max(0.56, m[0].w / m[0].h)) : 1; body = <a class="shot" style={`aspect-ratio:${r}`} href={at} onClick={open} {...label}><Img src={pic(m[0].id)} alt={m[0].alt || i.title || 'Saved picture'} />{i.video && <span class="play" />}</a>; }
-  return <div class={`piece${picked ? ' picked' : ''}`}><div class={`bub${lead || !body ? ' full' : ''}`}>{body}{lead && <a class="card" href={at} onClick={open}>{name && <Se>{name}</Se>}{text && <div class="say words" style={name ? '' : 'padding-top:0;color:var(--ink)'}>{i.state === 'fetching' ? 'Being fetched' : text}</div>}{sub && <div class="tiny">{bare ? sub : <Site s={sub} />}</div>}</a>}{!body && !lead && <a class="card" href={at} onClick={open}><div class="say" style="padding-top:0">Untitled</div></a>}</div>{act ?? (place && <div class="at">{place}</div>)}</div>;
+  return <div class={`piece${picked ? ' picked' : ''}${big ? ' big' : ''}`}><div class={`bub${lead || !body ? ' full' : ''}`}>{body}{lead && <a class="card" href={at} onClick={open}>{name && <Se>{name}</Se>}{text && <div class="say words" style={name ? '' : 'padding-top:0;color:var(--ink)'}>{i.state === 'fetching' ? 'Being fetched' : text}</div>}{sub && <div class="tiny">{bare ? sub : <Site s={sub} />}</div>}</a>}{!body && !lead && <a class="card" href={at} onClick={open}><div class="say" style="padding-top:0">Untitled</div></a>}</div>{place && <div class="at">{place}</div>}</div>;
 }
-const tall = (i: Card, w: number) => { const m = i.media; let h = 40; if (m.length > 1) return w + 40; if (m.length) { h += w / (m[0].w && m[0].h ? Math.min(1.9, Math.max(0.56, m[0].w / m[0].h)) : 1); if (i.kind !== 'post' && i.kind !== 'link' && i.kind !== 'person') return h; } return h + 70 + Math.min(9, Math.ceil(((i.kind === 'person' || i.kind === 'book' ? '' : words(i)).length * 7.4) / (w - 30))) * 22; };
-export function Masonry({ items, cols, width, on, picked, act, here }: { items: Card[]; cols: number; width: number; here?: string[]; on?: (i: Card) => void; picked?: string; act?: (i: Card) => ComponentChildren }) {
+const tall = (i: Card, w: number) => { const m = i.media; let h = 40; if (m.length > 1) return w + 40; if (m.length) { h += w / (m[0].w && m[0].h ? Math.min(1.9, Math.max(0.56, m[0].w / m[0].h)) : 1); if (i.kind !== 'post' && i.kind !== 'link' && i.kind !== 'person') return h; } return h + 70 + Math.min(9, Math.ceil(((i.kind === 'person' || i.kind === 'book' ? '' : words(i)).length * 6.7) / (w - 30))) * 20; };
+export function Masonry({ items, cols, width, on, picked, here }: { items: Card[]; cols: number; width: number; here?: string[]; on?: (i: Card) => void; picked?: string }) {
   const lanes = useMemo(() => { const l = Array.from({ length: cols }, () => ({ h: 0, items: [] as Card[] })), w = (width - 12 * (cols - 1)) / cols; for (const i of items) { const s = l.reduce((a, b) => (b.h < a.h - 1 ? b : a)); s.items.push(i); s.h += tall(i, w) + 16; } return l; }, [items, cols, width]);
-  return <div class="cols">{lanes.map((l) => <div>{l.items.map((i) => <Piece key={i.id} i={i} on={on} picked={picked === i.id} act={act?.(i)} here={here} />)}</div>)}</div>;
+  return <div class="cols">{lanes.map((l) => <div>{l.items.map((i) => <Piece key={i.id} i={i} on={on} picked={picked === i.id} here={here} />)}</div>)}</div>;
 }
-/** Pictures only, edge to edge: every row is filled to the full width and keeps the shape of each picture. */
-export function Rows({ items }: { items: Card[] }) {
+/** One big card after the other. */
+export const Stream = ({ items, here }: { items: Card[]; here?: string[] }) => <div class="stream">{items.map((i) => <Piece key={i.id} i={i} here={here} big />)}</div>;
+/** Pictures only, edge to edge: every row is filled to the full width and keeps the shape of each picture. One picture stands for its entry, or every picture is shown. */
+export function Rows({ items, every }: { items: Card[]; every?: boolean }) {
+  type Cell = { i: Card; m: Pic; r: number };
   const [ref, w] = useWidth<HTMLDivElement>(), gap = 2, rows = useMemo(() => {
-    const goal = w < 700 ? w * 0.31 : Math.min(250, Math.max(200, w * 0.2)), out: { h: number; full: boolean; items: { i: Card; r: number }[] }[] = []; let row: { i: Card; r: number }[] = [], sum = 0; if (!w) return out;
+    const goal = w < 700 ? w * 0.31 : Math.min(250, Math.max(200, w * 0.2)), out: { h: number; full: boolean; items: Cell[] }[] = []; let row: Cell[] = [], sum = 0; if (!w) return out;
     const high = (n: number, s: number) => (w - gap * (n - 1)) / s;
-    for (const i of items) {
-      const m = i.media[0]; if (!m) continue; const r = m.w && m.h ? Math.min(2.6, Math.max(0.45, m.w / m.h)) : 1;
+    for (const i of items) for (const m of every ? i.media : i.media.slice(0, 1)) {
+      const r = m.w && m.h ? Math.min(2.6, Math.max(0.45, m.w / m.h)) : 1;
       /* Break the row where its height comes closest to the goal. */
       if (row.length && high(row.length + 1, sum + r) < goal && high(row.length, sum) - goal < goal - high(row.length + 1, sum + r)) { out.push({ h: high(row.length, sum), full: true, items: row }); row = []; sum = 0; }
-      row.push({ i, r }); sum += r; if (high(row.length, sum) <= goal) { out.push({ h: high(row.length, sum), full: true, items: row }); row = []; sum = 0; }
+      row.push({ i, m, r }); sum += r; if (high(row.length, sum) <= goal) { out.push({ h: high(row.length, sum), full: true, items: row }); row = []; sum = 0; }
     }
     if (row.length) { const h = high(row.length, sum), full = h < goal * 1.35; out.push({ h: full ? h : goal, full, items: row }); } return out;
-  }, [items, w]);
-  return <div ref={ref} class="rows">{rows.map((l) => <div key={l.items[0].i.id} style={`height:${l.h.toFixed(2)}px;contain-intrinsic-size:auto ${l.h.toFixed(0)}px`}>{l.items.map(({ i, r }) => <a key={i.id} href={`#/i/${i.id}`} aria-label={i.title || i.author || 'Saved picture'} style={l.full ? `flex:${r.toFixed(4)} 1 0` : `flex:none;width:${(l.h * r).toFixed(2)}px`}><Img src={pic(i.media[0].id, l.h * r * Math.min(3, devicePixelRatio) > 400 ? 'm' : 's')} alt={i.media[0].alt || i.title} />{i.video && <span class="play" />}</a>)}</div>)}</div>;
+  }, [items, w, every]);
+  return <div ref={ref} class="rows">{rows.map((l) => <div key={l.items[0].m.id} style={`height:${l.h.toFixed(2)}px;contain-intrinsic-size:auto ${l.h.toFixed(0)}px`}>{l.items.map(({ i, m, r }) => <a key={m.id} href={`#/i/${i.id}${m === i.media[0] ? '' : `?at=${m.id}`}`} aria-label={i.title || i.author || 'Saved picture'} style={l.full ? `flex:${r.toFixed(4)} 1 0` : `flex:none;width:${(l.h * r).toFixed(2)}px`}><Img src={pic(m.id, l.h * r * Math.min(3, devicePixelRatio) > 400 ? 'm' : 's')} alt={m.alt || i.title} />{i.video && m === i.media[0] && <span class="play" />}</a>)}</div>)}</div>;
 }
 export const Tiles = ({ items, cols, gap, r, text }: { items: (Card | null)[]; cols: number; gap: number; r: number; text: boolean }) => <div class="tiles" style={`grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${gap}px`}>{items.map((i) => !i ? <a style={`border-radius:${r}px`} /> : <a key={i.id} href={`#/i/${i.id}`} aria-label={i.title || i.author || 'Saved thing'} style={`border-radius:${r}px`}>{i.media[0] ? <Img src={pic(i.media[0].id, 's')} alt="" /> : text ? <p>{i.kind === 'person' || i.kind === 'book' ? i.title : words(i)}</p> : <span class="bars"><i style="width:90%" /><i style="width:70%" /><i style="width:80%" /></span>}</a>)}</div>;
 export const Cover = ({ i }: { i: Card }) => i.media[0] ? <Img class="cover" src={pic(i.media[0].id, 'm')} alt={`Cover of ${i.title || 'an untitled book'}`} /> : i.kind === 'post' || i.kind === 'text' ? <div class="cover blank"><span class="tiny" style="color:var(--ink2);line-height:1.45">{i.text}</span></div> : <div class="cover blank"><Se s={15} l={1.23}>{i.title || 'Untitled'}</Se><span class="tiny" style="color:var(--ink2)">{i.sub || i.author}</span></div>;

@@ -49,7 +49,7 @@ const picture = (id: string): Omit<Held, 'box'> => { const on = pictures.on; ret
 function find(t: EventTarget | null): Held | null {
   const el = t as HTMLElement | null; if (!el?.closest || !home || el.closest('[role=dialog], button.ghost')) return null;
   const p = el.closest<HTMLElement>('[data-pic]'); if (p) return { box: p, ...picture(p.dataset.pic!) };
-  const a = el.closest<HTMLElement>('a[href^="#/i/"]'), i = a && known.get(a.getAttribute('href')!.slice(4)); return i ? { box: a.closest<HTMLElement>('.bub') ?? a, ...entry(i) } : null;
+  const a = el.closest<HTMLElement>('a[href^="#/i/"]'), i = a && known.get(a.getAttribute('href')!.slice(4).split('?')[0]); return i ? { box: a.closest<HTMLElement>('.bub') ?? a, ...entry(i) } : null;
 }
 
 // ---------- holding

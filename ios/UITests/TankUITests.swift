@@ -40,14 +40,14 @@ final class TankUITests: XCTestCase {
         address(env["TANK_SERVER"] ?? "", host, app); shot("2-keyboard")
         let pass = app.secureTextFields["Password"].firstMatch; type("correct horse\n", into: pass, of: app)
         let surface = app.staticTexts["Surface"].firstMatch; XCTAssertTrue(surface.waitForExistence(timeout: 30), "Surface did not appear"); wait(3); shot("3-surface")
-        app.swipeUp(); shot("4-scrolling"); app.links["Categories and currents"].firstMatch.tap(); wait(2); shot("5-index")
+        app.swipeUp(); shot("4-scrolling"); app.buttons["Categories and currents"].firstMatch.tap(); wait(2); shot("5-index")
         app.links.matching(NSPredicate(format: "label BEGINSWITH 'Books'")).firstMatch.tap(); wait(2); shot("6-books")
         /* Menus have to lie above the navigation, down to their last line. */
         app.links.matching(NSPredicate(format: "label CONTAINS 'Untitled' OR label CONTAINS 'Inhuman'")).firstMatch.tap(); wait(2); app.buttons["More"].firstMatch.tap(); wait(1); shot("6-menu")
         let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Move to trash'")).firstMatch; XCTAssertTrue(trash.waitForExistence(timeout: 5)); XCTAssertTrue(trash.isHittable, "The end of the menu is covered")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit'")).firstMatch.tap(); wait(2); shot("6-edit"); let save = app.buttons["Save"].firstMatch; for _ in 0..<4 where !save.isHittable { app.swipeUp(); wait(1) }; XCTAssertTrue(save.isHittable, "Save is covered"); shot("6-edit-end"); save.tap(); wait(2); XCTAssertFalse(save.exists, "Save did nothing")
-        XCTAssertTrue(app.links["Categories and currents"].firstMatch.waitForExistence(timeout: 10), "The page stays hidden from VoiceOver after a menu")
-        app.links["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(2); /* iOS calls a button that stays pressed a switch. */
+        XCTAssertTrue(app.buttons["Categories and currents"].firstMatch.waitForExistence(timeout: 10), "The page stays hidden from VoiceOver after a menu")
+        app.buttons["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(2); /* iOS calls a button that stays pressed a switch. */
         let images = app.switches["Images"].firstMatch; XCTAssertTrue(images.waitForExistence(timeout: 10)); images.tap(); wait(3); shot("6-images"); XCTAssertEqual(images.value as? String, "1", "The image layout did not open")
         app.buttons["Add"].firstMatch.tap(); wait(2); shot("7-add")
         let box = app.textViews["A link or some words"].firstMatch; if box.waitForExistence(timeout: 5) { type("Typed on the phone", into: box, of: app); app.buttons["Continue"].firstMatch.tap(); wait(2); shot("8-picker"); let find = app.textFields["Find or create a category or current"].firstMatch; type("im", into: find, of: app); wait(1); shot("9-find") }
@@ -92,10 +92,19 @@ final class TankUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Priority is High"].firstMatch.waitForExistence(timeout: 10), "The choice did not arrive"); shot("64-chosen"); wait(1); XCTAssertTrue(card.isHittable, "The entry did not come back after the menu")
         /* The finger that held the entry must not have opened it as well. A short tap still does. */
         XCTAssertFalse(app.buttons["More"].firstMatch.exists); card.tap(); XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10)); wait(2); shot("65-entry")
-        app.links["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(3)
+        app.buttons["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(3)
         app.links.matching(NSPredicate(format: "label BEGINSWITH 'Light' OR label BEGINSWITH 'Saved picture'")).firstMatch.tap(); let picture = app.buttons["Enlarge"].firstMatch; XCTAssertTrue(picture.waitForExistence(timeout: 10)); wait(2)
         picture.press(forDuration: 1.4); let away = app.buttons["Remove picture"].firstMatch; XCTAssertTrue(away.waitForExistence(timeout: 5), "Holding a picture did not open a menu"); wait(1); shot("66-picture"); guard away.exists else { return }
         away.tap(); let undo = app.buttons["Undo"].firstMatch; XCTAssertTrue(undo.waitForExistence(timeout: 10)); shot("67-removed"); undo.tap(); XCTAssertTrue(app.staticTexts["Put back"].firstMatch.waitForExistence(timeout: 10)); shot("68-back")
+    }
+    /// The bar of iOS leads through the app and steps aside for whatever lies over the page.
+    func test7Bar() {
+        let app = XCUIApplication(); app.launch(); let here = app.buttons["Surface"].firstMatch, index = app.buttons["Categories and currents"].firstMatch, find = app.buttons["Search"].firstMatch, add = app.buttons["Add"].firstMatch
+        XCTAssertTrue(index.waitForExistence(timeout: 60), "The bar did not appear"); wait(3); shot("70-bar"); for b in [here, index, find, add] { print("BUTTONS", b.label, b.frame, b.isHittable, b.isSelected) }
+        app.swipeUp(); wait(1); shot("71-over-pictures"); index.tap(); wait(2); shot("72-index"); XCTAssertTrue(app.staticTexts["Currents"].firstMatch.exists)
+        app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(3); shot("73-current"); app.buttons["Stream"].firstMatch.tap(); wait(3); shot("74-stream")
+        find.tap(); wait(3); shot("75-search"); here.tap(); wait(2); add.tap(); wait(2); shot("76-add"); XCTAssertFalse(index.isHittable, "The bar lies over the sheet")
+        app.buttons["Close"].firstMatch.tap(); wait(1); XCTAssertTrue(index.isHittable, "The bar did not come back"); shot("77-back")
     }
     /// Who read a page last, and how it went.
     private func last(_ path: String) -> String {

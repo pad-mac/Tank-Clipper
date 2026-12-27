@@ -8,7 +8,7 @@ import { hollow, isCheck, nameFrom } from './sources/web.ts';
 export const id = () => randomBytes(9).toString('base64url').replace(/[-_]/g, 'x');
 
 export type Field = { key: string; name: string; type: 'text' | 'person' | 'number' | 'date' | 'choice' | 'link'; options?: string[] };
-export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
+export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed' | 'stream'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
 export type CategoryType = 'books' | 'persons' | 'images' | 'posts' | 'objects' | 'places' | 'custom';
 
 const STEPS: (string | ((d: Database.Database) => void))[] = [`

@@ -2,7 +2,7 @@
 export type Pic = { id: string; w: number | null; h: number | null; kind: string; alt: string; part?: string; still?: boolean };
 export type Card = { id: string; kind: string; title: string; author: string; url: string | null; text: string; source: string; category: string | null; currents: string[]; priority: number; state: string; saved: number; deleted?: number; media: Pic[]; pics: number; video: boolean; comments: number; posts: number; sub: string; year: string; born: string };
 export type Field = { key: string; name: string; type: 'text' | 'person' | 'number' | 'date' | 'choice' | 'link'; options?: string[] };
-export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
+export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed' | 'stream'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
 export type Category = { id: string; name: string; type: string; fields: Field[]; rules: Rules; count: number; cover: string | null; latest: string };
 export type Current = { id: string; name: string; offline: boolean; count: number; first: number; last: number; acts: number[] };
 export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; size: number; fontName: string };
@@ -23,8 +23,9 @@ export const native = !!bridge;
 export const ask = <T = any>(cmd: string, o: object = {}): Promise<T> => (bridge ? bridge.postMessage({ cmd, ...o }) : Promise.reject(new Error('Only in the app')));
 /** A light tap you feel: when something is chosen or switched, a button does something, or something went well or wrong. */
 export const buzz = (kind: 'select' | 'light' | 'success' | 'warning' | 'error') => { if (native) void ask('tap', { kind }).catch(() => {}); else try { navigator.vibrate?.(kind === 'select' ? 6 : 12); } catch { /* not allowed yet */ } };
-export let server = '', token = '', shared: Shared | null = null;
-export async function connect() { if (!native) return; const c = await ask<{ server?: string; token?: string; shared?: Shared }>('config'); server = c.server ?? ''; token = c.token ?? ''; shared = c.shared ?? null; }
+/** The app brings the bar of iOS along, so the interface draws none. */
+export let server = '', token = '', shared: Shared | null = null, barred = false;
+export async function connect() { if (!native) return; const c = await ask<{ server?: string; token?: string; shared?: Shared; bar?: boolean }>('config'); server = c.server ?? ''; token = c.token ?? ''; shared = c.shared ?? null; barred = !!c.bar; }
 export async function remember(s: string, t: string) { server = s; token = t; if (native) await ask('remember', { server: s, token: t }); }
 
 export class Failed extends Error { status: number; constructor(m: string, status = 0) { super(m); this.status = status; } }

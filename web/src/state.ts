@@ -51,7 +51,7 @@ export async function syncOffline(force = false) {
   syncing = true;
   try {
     const media: string[] = []; for (let o = 0, total = 1; o < total; o += 100) { const d = await api<{ total: number; items: any[] }>('GET', `/api/offline?offset=${o}`); total = d.total; await kept.put(d.items.map((i) => [`/api/items/${i.id}`, i])); for (const i of d.items) for (const m of i.media) if (m.ready && m.kind === 'image') media.push(m.id); }
-    for (const c of home.categories.filter((x) => x.rules.offline)) for (const p of ['', '&pics=1']) await read(`/api/items?category=${c.id}${p}&limit=500`); for (const c of home.currents.filter((x) => x.offline)) for (const p of ['', '&pics=1']) await read(`/api/items?current=${c.id}${p}&limit=500`);
+    for (const c of home.categories.filter((x) => x.rules.offline)) for (const p of ['', '&pics=1', '&pics=all']) await read(`/api/items?category=${c.id}${p}&limit=500`); for (const c of home.currents.filter((x) => x.offline)) for (const p of ['', '&pics=1', '&pics=all']) await read(`/api/items?current=${c.id}${p}&limit=500`);
     if (native) await ask('keep', { media });
     else if ('caches' in window) { const c = await caches.open('tank-keep'), want = new Set(media.flatMap((m) => [`/media/${m}?s=s`, `/media/${m}?s=m`])), have = new Set((await c.keys()).map((k) => { const u = new URL(k.url); return u.pathname + u.search; })); for (const k of have) if (!want.has(k)) await c.delete(k); for (const w of want) if (!have.has(w)) await c.add(w).catch(() => {}); }
     localStorage.setItem('tank.synced', String(Date.now()));

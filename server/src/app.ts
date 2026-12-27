@@ -75,7 +75,7 @@ export async function build() {
   // ---------- reading
   app.get('/api/surface', async (q) => { const o = qs(q); return it.surface(me(q), now(o.now), num(o.since, Date.now() - 86_400_000, 1e15), num(o.offset, 0), num(o.limit, 60, 200)); });
   app.get('/api/depth', async (q) => { const o = qs(q), u = me(q); return o.key ? { items: it.depth(u, now(o.now), String(o.key), num(o.offset, 0), num(o.limit, 200, 500)) } : it.depths(u, now(o.now)); });
-  app.get('/api/items', async (q) => { const o = qs(q); return it.find(me(q), String(o.q ?? ''), { category: o.category, current: o.current, pics: o.pics === '1', offset: num(o.offset, 0), limit: num(o.limit, 60, 500) }); });
+  app.get('/api/items', async (q) => { const o = qs(q); return it.find(me(q), String(o.q ?? ''), { category: o.category, current: o.current, pics: o.pics === '1' || o.pics === 'all', every: o.pics === 'all', offset: num(o.offset, 0), limit: num(o.limit, 60, 500) }); });
   app.get('/api/items/:id', async (q) => it.detail(me(q), p(q)));
   app.get('/api/items/:id/near', async (q) => ({ items: it.near(me(q), p(q)) }));
   app.patch('/api/items/:id', async (q) => { const u = me(q); it.update(u, p(q), body(q)); return it.detail(u, p(q)); });
@@ -106,7 +106,7 @@ export async function build() {
     const u = me(q), b = body(q), c = it.categoryOf(u, p(q)); if (!c) throw new Bad('Not found', 404);
     tx(() => {
       if (b.name !== undefined) { const n = named(b.name); unique(() => run('UPDATE categories SET name = ? WHERE id = ?', n, c.id), n); }
-      if (b.rules) { const r: any = { ...c.rules }; if (['covers', 'images', 'list', 'mixed'].includes(b.rules.layout)) r.layout = b.rules.layout; for (const k of ['split', 'lookup', 'videos', 'ocr', 'offline']) if (typeof b.rules[k] === 'boolean') r[k] = b.rules[k]; run('UPDATE categories SET rules = ? WHERE id = ?', JSON.stringify(r), c.id); if (r.ocr && !c.rules.ocr) for (const x of all<{ id: string }>('SELECT id FROM items WHERE category = ? AND deleted IS NULL ORDER BY saved DESC', c.id)) it.readLater(u, x.id); }
+      if (b.rules) { const r: any = { ...c.rules }; if (['covers', 'images', 'list', 'mixed', 'stream'].includes(b.rules.layout)) r.layout = b.rules.layout; for (const k of ['split', 'lookup', 'videos', 'ocr', 'offline']) if (typeof b.rules[k] === 'boolean') r[k] = b.rules[k]; run('UPDATE categories SET rules = ? WHERE id = ?', JSON.stringify(r), c.id); if (r.ocr && !c.rules.ocr) for (const x of all<{ id: string }>('SELECT id FROM items WHERE category = ? AND deleted IS NULL ORDER BY saved DESC', c.id)) it.readLater(u, x.id); }
       if (Array.isArray(b.fields)) { const seen = new Set<string>(), f = b.fields.slice(0, 30).map((x: any) => { let k = /^\w{1,40}$/.test(x.key ?? '') ? x.key : 'f' + randomBytes(4).toString('hex'); if (seen.has(k)) k = 'f' + randomBytes(4).toString('hex'); seen.add(k); return { key: k, name: named(x.name), type: ['text', 'person', 'number', 'date', 'choice', 'link'].includes(x.type) ? x.type : 'text', ...(x.type === 'choice' && { options: (x.options ?? []).map((o: any) => String(o).trim().slice(0, 60)).filter(Boolean).slice(0, 30) }) }; }); run('UPDATE categories SET fields = ? WHERE id = ?', JSON.stringify(f), c.id); }
     }); return it.categories(u).find((x) => x.id === c.id);
   });
