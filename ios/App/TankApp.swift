@@ -12,8 +12,8 @@ final class MainHost: Host, UITabBarDelegate {
         places.items = [item(0, "surface", "Surface"), item(1, "index", "Categories and currents"), item(2, "search", "Search")]
         places.tintColor = .label; places.delegate = self; parts = [places]
         if #available(iOS 26, *) {
-            /* Glass: the places on the left, and what you do most as a button of its own on the right. */
-            var c = UIButton.Configuration.prominentGlass(); c.image = UIImage(named: "plus"); c.baseForegroundColor = .systemBackground; c.imageColorTransformer = UIConfigurationColorTransformer { _ in .systemBackground }; c.cornerStyle = .capsule
+            /* Glass: the places on the left, and what you do most as a button of its own on the right. The plus carries its own colour, because this button ignores any other. */
+            var c = UIButton.Configuration.prominentGlass(); c.image = UIImage(named: "plus")?.withTintColor(.systemBackground, renderingMode: .alwaysOriginal); c.cornerStyle = .capsule
             let add = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.touched("add") }); add.tintColor = .label; add.accessibilityLabel = "Add"; parts.append(add)
             for p in parts { p.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(p) }
             NSLayoutConstraint.activate([places.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -1), places.bottomAnchor.constraint(equalTo: view.bottomAnchor), places.widthAnchor.constraint(equalToConstant: 250),
