@@ -4,7 +4,7 @@ import { all, get, id, json, run, tx, type CategoryType, type Rules } from './db
 import { addJob } from './jobs.ts';
 import { addMedia, download, setMedia, sweep, type intake, type Media } from './media.ts';
 import { seek as seekIcon } from './icons.ts';
-import { readX, under, xId, type Comment, type Post, type Rich, type Shot } from './sources/x.ts';
+import { comments as readSaid, FEW, MOST, readX, under, xId, type Comment, type Post, type Rich, type Shot } from './sources/x.ts';
 import { handed, isCheck, nameFrom, readPage, site, tidy, type Given, type Page, type Why } from './sources/web.ts';
 import { calm } from './words.ts';
 
@@ -40,13 +40,14 @@ export function quick(user: string, raw: string, given: Given): string | undefin
   const url = cleanUrl(raw), from = Date.now(); if (xId(url)) return; let p: Page; try { p = handed(given); } catch { return; } if (p.blocked) return;
   const d = paged(p, url); delete d.data.how; noted(user, url, given.how, 'read', d.title, from); drafts.set(d.id, d); return d.id;
 }
+const slimSaid = (c: Comment) => ({ id: c.id, name: c.name, handle: c.handle, text: c.text, likes: c.likes, at: c.at, ...(c.reply && { reply: c.reply }), ...(c.media.length && { shots: under(c.media) }), ...(c.card && { card: c.card }), ...(c.quote && { quote: { name: c.quote.name, handle: c.quote.handle, text: c.quote.text, url: c.quote.url, ...(c.quote.media.length && { shots: under(c.quote.media) }) } }) });
 async function look(url: string, given?: Given): Promise<Draft> {
   const x = xId(url); let d: Draft;
   if (x) {
     const t = await readX(x), slim = (p: Post) => ({ id: p.id, text: p.text, at: p.at, likes: p.likes, n: p.media.length, ...(p.quote && { quote: { name: p.quote.name, handle: p.quote.handle, text: p.quote.text, url: p.quote.url } }), ...(p.card && { card: p.card }) });
     const shots: Shot[] = [], posts = t.posts.map((p) => { const s = slim(p) as any; s.shots = p.media.map((m) => shots.push(m) - 1); if (p.quote?.media.length) s.quote.shots = p.quote.media.map((m) => shots.push(m) - 1); delete s.n; return s; });
     d = { id: randomUUID(), url: t.posts[0].url, kind: 'post', title: calm(firstLine(t.posts[0].text)) || `Post by ${t.name}`, author: t.name, body: t.posts.map((p) => p.text).join('\n\n'), source: 'x.com', dedupe: 'x:' + t.posts[0].id, asked: dedupeOf(url), shots, at: Date.now(),
-      data: { handle: t.handle, likes: t.likes, reposts: t.reposts, at: t.at, posts, comments: t.comments.map((c: Comment) => ({ id: c.id, name: c.name, handle: c.handle, text: c.text, likes: c.likes, at: c.at, ...(c.reply && { reply: c.reply }), ...(c.media.length && { shots: under(c.media) }), ...(c.card && { card: c.card }), ...(c.quote && { quote: { name: c.quote.name, handle: c.quote.handle, text: c.quote.text, url: c.quote.url, ...(c.quote.media.length && { shots: under(c.quote.media) }) } }) })) } };
+      data: { handle: t.handle, likes: t.likes, reposts: t.reposts, replies: t.replies, at: t.at, posts, comments: t.comments.map(slimSaid) } };
   } else {
     d = paged(await readPage(url, given), url);
   }
@@ -108,6 +109,44 @@ export function attach(item: string, d: Draft, picked: number[] | undefined, vid
   for (const c of data.comments ?? []) for (const h of [c, c.quote]) if (h?.shots) { h.media = small(h.shots); delete h.shots; }
   old.forEach((m) => run('UPDATE media SET pos = ? WHERE id = ?', pos++, m.id)); if (Object.keys(clips).length) data.clips = clips; if (out.size) data.out = [...out];
   run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify(data), item);
+}
+/** Best liked first, each followed by what was answered to it. */
+function ranked(list: any[]): any[] { const under = new Map<string, any[]>(), ids = new Set(list.map((c) => c.id)), tops: any[] = []; for (const c of list) if (c.reply && ids.has(c.reply)) (under.get(c.reply) ?? under.set(c.reply, []).get(c.reply)!).push(c); else tops.push(c); return tops.sort((a, b) => b.likes - a.likes).flatMap((c) => [c, ...(under.get(c.id) ?? [])]); }
+/** You asked for more comments than the usual ones. They are fetched after saving, so nobody waits for them. */
+export function askMore(user: string, item: string, many: number) {
+  const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user), d = json<any>(i?.data, {}); if (!i || !i.url || !xId(i.url) || many <= FEW) return;
+  run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...d, many: Math.min(MOST, Math.max(many, d.many ?? 0)) }), item); addJob(user, 'said', item);
+}
+export async function moreSaid(user: string, item: string) {
+  const at = get<Item>('SELECT * FROM items WHERE id = ?', item), was = json<any>(at?.data, {}); if (!at || at.deleted || !was.many || !was.posts?.length) return;
+  const got = await readSaid(was.posts[0].id, new Set(was.posts.map((p: any) => p.id)), was.handle, was.many);
+  tx(() => {
+    const d = json<any>(get<Item>('SELECT data FROM items WHERE id = ?', item)?.data, null); if (!d) return; const list: any[] = d.comments ?? [], have = new Map(list.map((c) => [c.id, c])), out = new Set<string>(d.out ?? []); let pos = get<{ p: number }>("SELECT coalesce(max(pos), 0) p FROM media WHERE item = ? AND part <> 'card'", item)!.p + 1;
+    const lay = (l: Shot[]) => l.filter((s) => !out.has(s.url)).map((s) => { const m = addMedia(item, pos++, 'image', s.url, s.alt, s, 'comment'); if (s.clip) (d.clips ??= {})[m] = { url: s.clip, w: s.w, h: s.h }; return m; });
+    for (const c of got) { const old = have.get(c.id); if (old) { old.likes = c.likes; continue; } const s: any = slimSaid(c); for (const h of [s, s.quote]) if (h?.shots) { h.media = lay(h.shots); delete h.shots; } list.push(s); }
+    d.comments = ranked(list); run('UPDATE items SET data = ?, updated = ? WHERE id = ?', JSON.stringify(d), Date.now(), item); index(item); addJob(user, 'media', item); cardsLater(user, item);
+  });
+}
+/** The pictures on the page of an entry, to choose another one from. */
+const offers = new Map<string, { at: number; list: { src: string; alt: string }[] }>();
+export async function offered(user: string, item: string) {
+  const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) throw new Bad('Not found', 404); if (!i.url || xId(i.url)) return [];
+  for (const [k, v] of offers) if (v.at < Date.now() - 3_600_000) offers.delete(k); const known = offers.get(item); if (known) return known.list;
+  const p = await readPage(i.url).catch(() => null), have = new Set(all<{ origin: string }>('SELECT origin FROM media WHERE item = ?', item).map((m) => m.origin)), list = (p?.blocked ? [] : p?.images ?? []).filter((s) => s.kind === 'image' && !have.has(s.url)).map((s) => ({ src: s.url, alt: s.alt ?? '' }));
+  if (p) offers.set(item, { at: Date.now(), list }); return list;
+}
+/** Puts another picture first: one the entry has, one from its page, or one of yours. The old one stays behind it. */
+export async function face(user: string, item: string, w: { media?: string; upload?: string; src?: string }) {
+  const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user), up = w.upload ? uploads.get(w.upload) : undefined; if (!i) throw new Bad('Not found', 404); let m = '';
+  if (w.media) m = get<{ id: string }>("SELECT id FROM media WHERE id = ? AND item = ? AND kind = 'image'", w.media, item)?.id ?? '';
+  else if (up?.kind === 'image') { m = addMedia(item, 0, 'image', null, up.name); setMedia(m, up.file); uploads.delete(w.upload!); }
+  else if (w.src && offers.get(item)?.list.some((o) => o.src === w.src)) { m = addMedia(item, 900, 'image', w.src, offers.get(item)!.list.find((o) => o.src === w.src)!.alt); try { await download(get<Media>('SELECT * FROM media WHERE id = ?', m)!); } catch { run('DELETE FROM media WHERE id = ?', m); throw new Bad('This picture could not be fetched', 502); } offers.delete(item); }
+  if (!m) throw new Bad('Choose a picture first');
+  tx(() => {
+    const d = json<any>(get<Item>('SELECT data FROM items WHERE id = ?', item)?.data, {}); all<{ id: string }>('SELECT id FROM media WHERE item = ? AND id <> ? ORDER BY pos', item, m).forEach((x, k) => run('UPDATE media SET pos = ? WHERE id = ?', k + 1, x.id)); run("UPDATE media SET pos = 0, part = '' WHERE id = ?", m);
+    run('UPDATE items SET data = ?, updated = ? WHERE id = ?', JSON.stringify({ ...d, media: [m, ...(d.media ?? []).filter((x: string) => x !== m)] }), Date.now(), item); index(item);
+  });
+  readLater(user, item);
 }
 const isStill = (m: { origin: string | null; alt: string }) => /twimg\.com\/\w*video_thumb\//.test(m.origin ?? '') || (!!m.origin && m.alt === 'Still from a video');
 /** A picture taken out can be put back until its file is swept, ten minutes later. */
@@ -172,7 +211,7 @@ export function split(user: string, item: string, category?: string | null) {
   });
   return made;
 }
-export type Save = { url?: string; draft?: string; text?: string; title?: string; uploads?: string[]; images?: number[]; category?: string | null; currents?: string[]; priority?: number; split?: boolean; saved?: number };
+export type Save = { url?: string; draft?: string; text?: string; title?: string; uploads?: string[]; images?: number[]; category?: string | null; currents?: string[]; priority?: number; split?: boolean; saved?: number; many?: number };
 export function save(user: string, s: Save) {
   const cat = categoryOf(user, s.category), currents = s.currents ?? [], priority = Math.min(3, Math.max(0, s.priority ?? 1)), base = { category: cat?.id ?? null, priority, saved: s.saved };
   return tx(() => {
@@ -180,11 +219,11 @@ export function save(user: string, s: Save) {
     const d = s.draft ? drafts.get(s.draft) : undefined, files = (s.uploads ?? []).map((u) => uploads.get(u)).filter((u) => !!u);
     if (d || s.url) {
       const url = d?.url ?? cleanUrl(s.url!), key = d?.dedupe ?? dedupeOf(url), old = existing(user, key) ?? (d && existing(user, d.asked));
-      if (old) { raise(old, currents); if (cat && !old.category) run('UPDATE items SET category = ? WHERE id = ?', cat.id, old.id); if (d && !d.data.blocked && lacking(old)) { drafts.delete(d.id); mend(user, old.id, d, s.images); } return { id: old.id, raised: true }; }
+      if (old) { raise(old, currents); if (cat && !old.category) run('UPDATE items SET category = ? WHERE id = ?', cat.id, old.id); if (d && !d.data.blocked && lacking(old)) { drafts.delete(d.id); mend(user, old.id, d, s.images); } if (s.many) askMore(user, old.id, s.many); return { id: old.id, raised: true }; }
       if (d) {
         item = insert(user, { ...base, kind: shape(d.kind, cat?.type), title: s.title || (d.kind === 'post' && cat?.type === 'persons' ? d.author : d.title), author: d.author, body: d.body, url, source: d.source, dedupe: key, data: d.data, mine: s.title ? 'title' : '' });
-        attach(item, d, s.images, !!cat?.rules.videos); drafts.delete(d.id); if (get('SELECT 1 FROM media WHERE item = ?', item)) addJob(user, 'media', item); cardsLater(user, item);
-      } else { item = insert(user, { ...base, kind: 'link', title: s.title || nameFrom(url) || site(url), url, source: site(url), dedupe: key, state: 'fetching', mine: s.title ? 'title' : '' }); addJob(user, 'fetch', item, { split: !!s.split, images: s.images }); }
+        attach(item, d, s.images, !!cat?.rules.videos); drafts.delete(d.id); if (get('SELECT 1 FROM media WHERE item = ?', item)) addJob(user, 'media', item); cardsLater(user, item); if (s.many) askMore(user, item, s.many);
+      } else { item = insert(user, { ...base, kind: 'link', title: s.title || nameFrom(url) || site(url), url, source: site(url), dedupe: key, state: 'fetching', mine: s.title ? 'title' : '' }); addJob(user, 'fetch', item, { split: !!s.split, images: s.images, many: s.many }); }
     } else {
       const text = (s.text ?? '').trim(); if (!text && !files.length) throw new Bad('There is nothing to save');
       const known = cat?.type === 'books' || cat?.type === 'persons';
@@ -240,7 +279,7 @@ function mend(user: string, item: string, d: Draft, picked?: number[], gentle = 
       for (const p of d.data.posts) if (bare.has(p.id)) for (const k of p.quote?.shots ?? []) pick.add(k);
       for (const p of d.data.posts) if (!known.has(p.id)) for (const k of [...(p.shots ?? []), ...(p.quote?.shots ?? [])]) pick.add(k);
       attach(item, d, [...pick], !!cat?.rules.videos); const data = json<any>(find().data, {}), ids = new Set(data.posts.map((p: any) => p.id)); data.posts = [...data.posts, ...(was.posts ?? []).filter((p: any) => !ids.has(p.id))].sort((a: any, b: any) => a.at - b.at);
-      const c: any[] = data.comments ?? [], have = new Set(c.map((x) => x.id)); for (const x of was.comments ?? []) { if (have.has(x.id)) continue; let k = x.reply ? c.findIndex((y) => y.id === x.reply) : -1; if (k < 0) c.push(x); else { while (c[k + 1]?.reply === x.reply) k++; c.splice(k + 1, 0, x); } } data.comments = c;
+      const c: any[] = data.comments ?? [], have = new Set(c.map((x) => x.id)); for (const x of was.comments ?? []) { if (have.has(x.id)) continue; let k = x.reply ? c.findIndex((y) => y.id === x.reply) : -1; if (k < 0) c.push(x); else { while (c[k + 1]?.reply === x.reply) k++; c.splice(k + 1, 0, x); } } data.comments = c; if (was.many) { data.many = was.many; data.comments = ranked(c); if (!gentle) addJob(user, 'said', item); }
       const rich = new Map(parts(was).filter((p) => p.card?.read && p.card.media).map((p) => [p.card.url, p.card])); for (const p of parts(data)) if (p.card && rich.has(p.card.url)) p.card = rich.get(p.card.url); if (was.clips) data.clips = { ...was.clips, ...data.clips };
       run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify(data), item);
     } else if (old.some((m) => m.hash) || was.out?.length) run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...was, ...d.data, media: was.media, blocked: undefined, why: undefined }), item);
@@ -353,7 +392,7 @@ export function detail(user: string, item: string) {
   const by = i.kind === 'person' && i.title ? all<Item>("SELECT * FROM items WHERE user = ? AND deleted IS NULL AND kind = 'book' AND author LIKE ? ESCAPE '\\' ORDER BY saved DESC LIMIT 40", user, `%${i.title.replace(/[\\%_]/g, '\\$&')}%`) : [];
   const said = i.kind === 'person' && i.title.trim().includes(' ') ? all<Item>("SELECT i.* FROM search s JOIN items i ON i.n = s.rowid WHERE search MATCH ? AND i.user = ? AND i.id <> ? AND i.kind <> 'book' ORDER BY i.saved DESC LIMIT 20", `"${i.title.replace(/"/g, ' ')}"`, user, item) : [];
   const writer = i.author ? get<{ id: string }>("SELECT id FROM items WHERE user = ? AND kind = 'person' AND deleted IS NULL AND title = ? COLLATE NOCASE LIMIT 1", user, i.author)?.id : undefined;
-  return { ...cards([i])[0], body: i.body, url: i.url, note: i.note, data: json(i.data, {}), fields: json(i.fields, {}), media, linked: cards(linked), books: cards(by.filter((b) => !linked.some((l) => l.id === b.id))), mentions: cards(said), writer, surfaced: i.surfaced, updated: i.updated, page: !!i.url && !!i.dedupe, lines: i.title || i.kind === 'post' ? [] : [...new Set(String(media.find((m) => m.words)?.words ?? '').split('\n').map((x) => calm(x.trim(), true)).filter((x) => x.length > 2 && x.length < 70))].slice(0, 6), busy: !!get('SELECT 1 FROM jobs WHERE item = ? AND tries < 2', item) };
+  return { ...cards([i])[0], body: i.body, url: i.url, note: i.note, data: json(i.data, {}), fields: json(i.fields, {}), media, linked: cards(linked), books: cards(by.filter((b) => !linked.some((l) => l.id === b.id))), mentions: cards(said), writer, surfaced: i.surfaced, updated: i.updated, page: !!i.url && !!i.dedupe, lines: i.title || i.kind === 'post' ? [] : [...new Set(String(media.find((m) => m.words)?.words ?? '').split('\n').map((x) => calm(x.trim(), true)).filter((x) => x.length > 2 && x.length < 70))].slice(0, 6), busy: !!get('SELECT 1 FROM jobs WHERE item = ? AND tries < 2', item), more: !!get("SELECT 1 FROM jobs WHERE item = ? AND kind = 'said' AND tries < 5", item) };
 }
 const rgb = (h: string) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16));
 export function near(user: string, item: string) {

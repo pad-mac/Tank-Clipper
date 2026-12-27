@@ -6,7 +6,9 @@ export type Shot = { kind: 'image' | 'video'; url: string; w?: number; h?: numbe
 export type Rich = { url: string; title: string; domain: string; video?: boolean; thumb?: string; media?: string; read?: boolean };
 export type Post = { id: string; text: string; at: number; url: string; name: string; handle: string; likes: number; reposts: number; media: Shot[]; quote?: Post; card?: Rich };
 export type Comment = Post & { reply?: string };
-export type Thread = { posts: Post[]; comments: Comment[]; name: string; handle: string; likes: number; reposts: number; at: number };
+export type Thread = { posts: Post[]; comments: Comment[]; name: string; handle: string; likes: number; reposts: number; replies: number; at: number };
+/** How many comments are kept unless you ask for more, and what "all" stops at under a post with tens of thousands. */
+export const FEW = 20, MOST = 1500;
 
 export const xId = (url: string) => { try { const u = new URL(url); return /^(www\.|mobile\.|m\.)?(x|twitter|fxtwitter|vxtwitter|fixupx|nitter)\.(com|net)$/.test(u.hostname) ? u.pathname.match(/\/status(?:es)?\/(\d{1,20})/)?.[1] : undefined; } catch { return undefined; } };
 
@@ -42,16 +44,17 @@ async function thread(id: string) {
   }
   return list.sort((a, b) => a.created_timestamp - b.created_timestamp || (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
 }
-/** The 20 best-liked replies, and what the author answered to them. */
-async function comments(root: string, own: Set<string>, handle: string): Promise<Comment[]> {
-  const seen = new Map<string, any>(); let cursor = '';
-  for (let i = 0; i < 4; i++) {
+/** The best-liked replies, and what the author answered to them. X hands them out in pages of about twenty, roughly by likes. */
+export async function comments(root: string, own: Set<string>, handle: string, keep = FEW): Promise<Comment[]> {
+  const seen = new Map<string, any>(), enough = keep === FEW ? 40 : keep * 1.3; let cursor = '';
+  for (let i = 0, pages = keep === FEW ? 4 : Math.ceil(keep / 8); i < pages; i++) {
+    if (i > 3) await new Promise((r) => setTimeout(r, 250));
     let d: any; try { d = await getJson(`${FX}/conversation/${root}${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`); } catch (e) { if (i) break; throw e; }
     let fresh = 0; for (const r of d.replies ?? []) if (r?.id && !own.has(r.id) && !seen.has(r.id)) { seen.set(r.id, r); fresh++; }
-    cursor = d.cursor?.bottom ?? ''; if (!cursor || !fresh || [...seen.values()].filter((r) => r.author?.screen_name !== handle).length >= 40) break;
+    cursor = d.cursor?.bottom ?? ''; if (!cursor || !fresh || [...seen.values()].filter((r) => r.author?.screen_name !== handle).length >= enough) break;
   }
   const rows = [...seen.values()], up = (r: any) => r.replying_to?.status as string | undefined;
-  const top = rows.filter((r) => r.author?.screen_name !== handle && (own.has(up(r) ?? '') || !up(r))).sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0)).slice(0, 20);
+  const top = rows.filter((r) => r.author?.screen_name !== handle && (own.has(up(r) ?? '') || !up(r))).sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0)).slice(0, keep);
   const out: Comment[] = [];
   for (const c of top) { out.push(post(c)); for (const r of rows) if (r.author?.screen_name === handle && up(r) === c.id) out.push({ ...post(r), reply: c.id }); }
   return out;
@@ -62,5 +65,5 @@ export async function readX(id: string, withComments = true): Promise<Thread> {
   if (!raw.length) throw new Error('X does not show this post. It may be deleted or private.');
   const posts = raw.map((s) => post(s)), first = posts[0];
   const c = withComments ? await comments(first.id, new Set(posts.map((p) => p.id)), first.handle).catch(() => []) : [];
-  return { posts, comments: c, name: first.name, handle: first.handle, likes: first.likes, reposts: first.reposts, at: first.at };
+  return { posts, comments: c, name: first.name, handle: first.handle, likes: first.likes, reposts: first.reposts, replies: raw[0].replies ?? 0, at: first.at };
 }

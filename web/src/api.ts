@@ -5,15 +5,15 @@ export type Field = { key: string; name: string; type: 'text' | 'person' | 'numb
 export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed' | 'stream'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
 export type Category = { id: string; name: string; type: string; fields: Field[]; rules: Rules; count: number; cover: string | null; latest: string };
 export type Current = { id: string; name: string; offline: boolean; count: number; first: number; last: number; acts: number[] };
-export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; size: number; fontName: string };
+export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; fontName: string };
 export type Home = { categories: Category[]; currents: Current[]; prefs: Prefs; total: number; trash: number; older?: number; version: string };
 export type XQuote = { name: string; handle: string; text: string; url: string; media?: string[] };
 export type XCard = { url: string; title: string; domain: string; video?: boolean; media?: string; read?: boolean };
 export type XPost = { id: string; text: string; at: number; likes: number; media?: string[]; video?: boolean; quote?: XQuote; card?: XCard };
 export type Clip = { url: string; w?: number; h?: number };
 export type List = { name: string; rows: string[][]; steps?: boolean };
-export type Detail = Omit<Card, 'media'> & { updated: number; body: string; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null; words: string | null })[]; page: boolean; busy: boolean; lines: string[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number; media?: string[]; quote?: XQuote; card?: XCard }[]; media?: string[]; facts?: [string, string][]; lists?: List[]; clips?: Record<string, Clip>; blocked?: boolean; why?: string } };
-export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; has?: { name: string; n: number }[]; blocked?: boolean; why?: string; mends?: boolean; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
+export type Detail = Omit<Card, 'media'> & { updated: number; body: string; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null; words: string | null })[]; page: boolean; busy: boolean; more?: boolean; guess?: boolean; lines: string[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; replies?: number; many?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number; media?: string[]; quote?: XQuote; card?: XCard }[]; media?: string[]; facts?: [string, string][]; lists?: List[]; clips?: Record<string, Clip>; blocked?: boolean; why?: string } };
+export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; replies?: number; has?: { name: string; n: number }[]; blocked?: boolean; why?: string; mends?: boolean; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
 
 type Shared = { url?: string; page?: string; text?: string; files?: { name: string; type: string; path: string }[] };
 type Bridge = { postMessage: (m: unknown) => Promise<any> };
@@ -22,7 +22,7 @@ const bridge = (window as any).webkit?.messageHandlers?.tank as Bridge | undefin
 export const native = !!bridge;
 export const ask = <T = any>(cmd: string, o: object = {}): Promise<T> => (bridge ? bridge.postMessage({ cmd, ...o }) : Promise.reject(new Error('Only in the app')));
 /** A light tap you feel: when something is chosen or switched, a button does something, or something went well or wrong. */
-export const buzz = (kind: 'select' | 'light' | 'success' | 'warning' | 'error') => { if (native) void ask('tap', { kind }).catch(() => {}); else try { navigator.vibrate?.(kind === 'select' ? 6 : 12); } catch { /* not allowed yet */ } };
+export const buzz = (kind: 'select' | 'light' | 'tick' | 'ready' | 'success' | 'warning' | 'error') => { if (native) void ask('tap', { kind }).catch(() => {}); else if (kind !== 'ready') try { navigator.vibrate?.(kind === 'tick' ? 3 : kind === 'select' ? 6 : 12); } catch { /* not allowed yet */ } };
 /** The app brings the bar of iOS along, so the interface draws none. */
 export let server = '', token = '', shared: Shared | null = null, barred = false;
 export async function connect() { if (!native) return; const c = await ask<{ server?: string; token?: string; shared?: Shared; bar?: boolean }>('config'); server = c.server ?? ''; token = c.token ?? ''; shared = c.shared ?? null; barred = !!c.bar; }
@@ -57,9 +57,11 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
   if (!r.ok) { if (r.status === 401 && !/^\/api\/(login|setup|passkey\/login)/.test(path)) signedOut(); throw new Failed(d.error ?? `The server answered ${r.status}`, r.status); }
   return learn(d) as T;
 }
+/** What was shown a moment ago, so a page you come back to is there at once and is renewed quietly. */
+export const warm = new Map<string, any>(); export const warmUp = (k: string, d: unknown) => { warm.delete(k); warm.set(k, d); if (warm.size > 60) warm.delete(warm.keys().next().value!); };
 /** Reads fall back to the last copy on this device when there is no connection. */
 export async function read<T = any>(path: string, key = path): Promise<T> {
-  try { const d = await api<T>('GET', path); void kept.put([[key, d]]); return d; }
+  try { const d = await api<T>('GET', path); warmUp(key, d); void kept.put([[key, d]]); return d; }
   catch (e) { if (e instanceof Failed && !e.status) { const c = await kept.get(key); if (c) return learn(c) as T; } throw e; }
 }
 /** A page as this device got to see it, for when the site turns the server away. */

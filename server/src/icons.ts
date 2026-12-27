@@ -44,9 +44,11 @@ export function iconsOf(d: any, base: string): string[] {
   return [...d.querySelectorAll('link[rel~="icon"], link[rel^="apple-touch-icon"]')].map((l: any) => ({ href: l.getAttribute('href') ?? '', size: parseInt(l.getAttribute('sizes') ?? '') || (/svg/.test(l.getAttribute('type') ?? l.getAttribute('href') ?? '') ? SIZE : /apple/.test(l.getAttribute('rel')) ? 180 : 24) }))
     .sort((a, b) => Number(b.size >= 48) - Number(a.size >= 48) || (a.size >= 48 ? a.size - b.size : b.size - a.size)).flatMap((l) => { try { const u = new URL(l.href, base).href; return /^https?:/.test(u) ? [u] : []; } catch { return []; } }).slice(0, 4);
 }
+/* X closes its front door to many servers, but not where it keeps its pictures. */
+const ELSE: Record<string, string[]> = { 'x.com': ['https://abs.twimg.com/favicons/twitter.3.ico'] };
 async function find(host: string, known: string[]) {
   const tried = new Set<string>(), first = async (list: string[]) => { for (const u of list) { if (tried.has(u)) continue; tried.add(u); try { return await load(u); } catch { /* the next one */ } } return null; };
-  let b = await first(known); if (b) return b;
+  let b = await first([...known, ...(ELSE[host] ?? [])]); if (b) return b;
   const home = await grab(`https://${host}/`, { accept: 'text/html,*/*;q=0.5', timeout: 10_000 }).then(async ({ r, url }) => { if (!/html/.test(r.headers.get('content-type') ?? '')) { await r.body?.cancel(); return []; } return iconsOf(parseHTML((await bytes(r, 4_000_000)).toString('utf8')).document, url); }).catch(() => [] as string[]);
   return (await first(home)) ?? (await first([`https://${host}/favicon.ico`, ...(host.split('.').length > 2 ? [] : [`https://www.${host}/favicon.ico`])]));
 }
@@ -54,7 +56,7 @@ const busy = new Map<string, Promise<void>>(), line: (() => void)[] = []; let on
 const turn = async () => { if (on >= 4) await new Promise<void>((r) => line.push(r)); on++; }, over = () => { on--; line.shift()?.(); };
 /** Looks for an icon, once per site. What a page says about its icon helps where the front page is closed. */
 export function seek(host: string, known: string[] = []): Promise<void> {
-  if (!HOST.test(host) || existsSync(at(host)) || (age(none(host)) < 7 * DAY && !known.length)) return Promise.resolve();
+  if (!HOST.test(host) || existsSync(at(host)) || (age(none(host)) < (host in ELSE ? DAY / 24 : 7 * DAY) && !known.length)) return Promise.resolve();
   let p = busy.get(host); if (p) return p;
   p = (async () => { await turn(); try { const b = await find(host, known).catch(() => null); if (b) { const t = join(dirs.tmp, randomBytes(8).toString('hex')); writeFileSync(t, b); renameSync(t, at(host)); rmSync(none(host), { force: true }); } else writeFileSync(none(host), ''); } finally { over(); } })().catch(() => {}).finally(() => busy.delete(host));
   busy.set(host, p); return p;

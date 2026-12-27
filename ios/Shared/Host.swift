@@ -92,12 +92,21 @@ enum Reader {
     }
 }
 
+/// A web view without the bar Safari puts above the keyboard. The interface closes the keyboard itself: swipe down, scroll, or tap beside the field.
+final class Page: WKWebView { override var inputAccessoryView: UIView? { nil } }
+/// Opens a real iOS menu where the interface has a button. It lies there only while the menu is open.
+final class Opener: UIButton {
+    override func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) {
+        super.contextMenuInteraction(i, willEndFor: c, animator: a); if let a { a.addCompletion { [weak self] in self?.isHidden = true } } else { isHidden = true }
+    }
+}
 /// What lies under your finger, as the interface describes it: where it is, and what its menu offers.
 struct Press { let id = UUID(); let rect: CGRect; let radius: CGFloat; let menu: [[String: Any]]; var picture: UIImage? }
 
 /// The interface in a native frame. Used by the app and by the share menu.
-class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UIContextMenuInteractionDelegate {
-    private var press: Press?, held: Press?
+class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UIContextMenuInteractionDelegate, UIScrollViewDelegate {
+    private var press: Press?, held: Press?, keyboard: CGFloat = 0
+    private let opener = Opener(type: .system), crown = UIScrollView()
     let files = Files(); private(set) var web: WKWebView!; var gather: Task<SharedInput, Never>?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
     private var answered = false
     private let choice = UISelectionFeedbackGenerator(), touch = UIImpactFeedbackGenerator(style: .light), result = UINotificationFeedbackGenerator()
@@ -107,12 +116,16 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     override func viewDidLoad() {
         super.viewDidLoad(); Files.ready(); (files.server, files.token) = Vault.load()
         let c = WKWebViewConfiguration(); c.setURLSchemeHandler(files, forURLScheme: Files.scheme); c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "tank"); c.allowsInlineMediaPlayback = true; c.mediaTypesRequiringUserActionForPlayback = []
-        web = WKWebView(frame: view.bounds, configuration: c); web.autoresizingMask = [.flexibleWidth, .flexibleHeight]; web.isOpaque = false; web.backgroundColor = Self.ground; web.underPageBackgroundColor = Self.ground; view.backgroundColor = Self.ground
-        web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false; web.allowsBackForwardNavigationGestures = gather == nil; if #available(iOS 26, *) { let v = web.scrollView; for e in [v.topEdgeEffect, v.bottomEdgeEffect, v.leftEdgeEffect, v.rightEdgeEffect] { e.isHidden = true } }; web.allowsLinkPreview = false; web.navigationDelegate = self; web.uiDelegate = self
+        web = Page(frame: view.bounds, configuration: c); web.autoresizingMask = [.flexibleWidth, .flexibleHeight]; web.isOpaque = false; web.backgroundColor = Self.ground; web.underPageBackgroundColor = Self.ground; view.backgroundColor = Self.ground
+        web.scrollView.contentInsetAdjustmentBehavior = .never; web.scrollView.bounces = false; web.scrollView.isScrollEnabled = false; web.scrollView.delegate = self; web.scrollView.pinchGestureRecognizer?.isEnabled = false; web.allowsBackForwardNavigationGestures = gather == nil; if #available(iOS 26, *) { let v = web.scrollView; for e in [v.topEdgeEffect, v.bottomEdgeEffect, v.leftEdgeEffect, v.rightEdgeEffect] { e.isHidden = true } }; web.allowsLinkPreview = false; web.navigationDelegate = self; web.uiDelegate = self
         #if DEBUG
         web.isInspectable = true
         #endif
-        view.addSubview(web); wear(saved); start(); if gather == nil { web.addInteraction(UIContextMenuInteraction(delegate: self)) }
+        /* iOS scrolls to the top when the clock is tapped, but only a scroll view it knows. This one passes it on. */
+        crown.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: 40); crown.autoresizingMask = .flexibleWidth; crown.contentSize = CGSize(width: 1, height: 400); crown.contentOffset.y = 100; crown.delegate = self; web.scrollView.scrollsToTop = false; view.addSubview(crown)
+        view.addSubview(web); opener.showsMenuAsPrimaryAction = true; opener.preferredMenuElementOrder = .fixed; opener.isHidden = true; view.addSubview(opener)
+        for n in [UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification] { NotificationCenter.default.addObserver(self, selector: #selector(keys(_:)), name: n, object: nil) }
+        wear(saved); start(); if gather == nil { web.addInteraction(UIContextMenuInteraction(delegate: self)) }
         spinner.hidesWhenStopped = true; spinner.color = .secondaryLabel; spinner.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(spinner)
         NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
         Task { try? await Task.sleep(for: .seconds(0.7)); if !answered { spinner.startAnimating() } }
@@ -121,6 +134,15 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     private var saved: UIUserInterfaceStyle { UIUserInterfaceStyle(rawValue: UserDefaults.standard.object(forKey: "tone") as? Int ?? 2) ?? .dark }
     private func wear(_ s: UIUserInterfaceStyle) { overrideUserInterfaceStyle = s; view.window?.overrideUserInterfaceStyle = s }
     override func viewIsAppearing(_ animated: Bool) { super.viewIsAppearing(animated); wear(saved) }
+    /* WebKit moves the whole page up when a field is focused, although nothing here may scroll. The page stays where it is, and the interface hears how much the keyboard covers, in time to move along with it. */
+    func scrollViewDidScroll(_ s: UIScrollView) { if s === web.scrollView, s.contentOffset != .zero { s.contentOffset = .zero } }
+    func scrollViewWillBeginZooming(_ s: UIScrollView, with v: UIView?) { s.pinchGestureRecognizer?.isEnabled = false }
+    func scrollViewShouldScrollToTop(_ s: UIScrollView) -> Bool { if s === crown { tell("window.tankTop && tankTop()") }; return false }
+    @objc private func keys(_ n: Notification) {
+        guard let i = n.userInfo, let w = view.window else { return }; var high: CGFloat = 0
+        if n.name != UIResponder.keyboardWillHideNotification, let end = (i[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, end.height > 0 { high = max(0, view.bounds.maxY - view.convert(end, from: w.screen.coordinateSpace).minY) }
+        guard high != keyboard else { return }; keyboard = high; tell("window.tankKeys && tankKeys(\(Double(high)), \((i[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25))")
+    }
     func start() { loaded = false; web.load(URLRequest(url: URL(string: "\(Files.scheme)://app/index.html")!)) }
     func open(_ link: String) { guard loaded, let d = try? JSONEncoder().encode([link]), let s = String(data: d, encoding: .utf8) else { waiting = link; return }; web.evaluateJavaScript("window.tankOpen && window.tankOpen(...\(s))") }
 
@@ -140,7 +162,10 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "remember": files.server = b["server"] as? String ?? ""; files.token = b["token"] as? String ?? ""; if !files.token.isEmpty { Vault.save(files.server, files.token) }; return (true, nil)
         case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)
         case "tone": let t = b["tone"] as? String, s: UIUserInterfaceStyle = t == "light" ? .light : t == "dark" ? .dark : .unspecified; wear(s); UserDefaults.standard.set(s.rawValue, forKey: "tone"); return (true, nil)
-        case "bar": bar(b["show"] as? Bool ?? false, b["at"] as? String ?? ""); return (true, nil)
+        /* Whatever covers the page is closed by itself, not by going back a page underneath it. */
+        case "bar": web.allowsBackForwardNavigationGestures = gather == nil && b["covered"] as? Bool != true; bar(b["show"] as? Bool ?? false, b["at"] as? String ?? ""); return (true, nil)
+        case "menu": return (unfold(b), nil)
+        case "quiet": quiet(b["on"] as? Bool ?? false); return (true, nil)
         case "press": hold(b); return (true, nil)
         case "release": press = nil; return (true, nil)
         case "share":
@@ -153,7 +178,8 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "done": if b["saved"] as? Bool == true { result.notificationOccurred(.success) }; finished?(b["saved"] as? Bool ?? false); return (true, nil)
         case "tap":
             switch b["kind"] as? String {
-            case "select": choice.selectionChanged(); choice.prepare()
+            case "select", "tick": choice.selectionChanged(); choice.prepare()
+            case "ready": choice.prepare(); touch.prepare()
             case "success": result.notificationOccurred(.success)
             case "warning": result.notificationOccurred(.warning)
             case "error": result.notificationOccurred(.error)
@@ -170,11 +196,17 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     private func offer(_ things: [Any]) { let a = UIActivityViewController(activityItems: things, applicationActivities: nil); a.popoverPresentationController?.sourceView = view; a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1); present(a, animated: true) }
 
     // MARK: holding something
+    private func number(_ b: [String: Any], _ k: String) -> CGFloat { CGFloat((b[k] as? NSNumber)?.doubleValue ?? 0) }
+    private func place(_ b: [String: Any]) -> CGRect { CGRect(x: number(b, "x"), y: number(b, "y"), width: number(b, "w"), height: number(b, "h")).intersection(web.bounds) }
+    /// The menu behind a button, as iOS draws it. Says no where iOS cannot open one by itself, and the interface shows its own.
+    private func unfold(_ b: [String: Any]) -> Bool {
+        guard #available(iOS 17.4, *), let menu = b["menu"] as? [[String: Any]] else { return false }; let r = place(b); guard !r.isNull else { return false }
+        opener.frame = r; opener.menu = UIMenu(children: menu.compactMap { part($0) }); opener.isHidden = false; opener.performPrimaryAction(); return true
+    }
     /* iOS asks for the menu while the finger is still down and does not wait. So the interface says at once what was touched, and a moment later, if the finger stays, its picture is taken. */
     private func hold(_ b: [String: Any]) {
-        let n = { (k: String) in CGFloat((b[k] as? NSNumber)?.doubleValue ?? 0) }, r = CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")).intersection(web.bounds)
-        guard !r.isNull, r.width > 8, r.height > 8, let menu = b["menu"] as? [[String: Any]] else { press = nil; return }
-        let p = Press(rect: r, radius: n("r"), menu: menu); press = p
+        let r = place(b); guard !r.isNull, r.width > 8, r.height > 8, let menu = b["menu"] as? [[String: Any]] else { press = nil; return }
+        let p = Press(rect: r, radius: number(b, "r"), menu: menu); press = p
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(0.08)); guard press?.id == p.id else { return }
             let c = WKSnapshotConfiguration(); c.rect = r; c.afterScreenUpdates = false
@@ -184,6 +216,8 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     /// Whether this frame brings its own navigation. The share menu has none.
     var carries: Bool { false }
     func bar(_ show: Bool, _ at: String) { }
+    /// Nothing but the picture: the clock steps aside too.
+    func quiet(_ on: Bool) { }
     func felt() { choice.selectionChanged(); choice.prepare() }
     func tell(_ call: String) { web.evaluateJavaScript(call, completionHandler: nil) }
     func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation at: CGPoint) -> UIContextMenuConfiguration? {
@@ -192,22 +226,28 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     }
     private func part(_ m: [String: Any]) -> UIMenuElement? {
         let name = m["label"] as? String ?? "", sub = m["sub"] as? String, icon = (m["icon"] as? String).flatMap { UIImage(systemName: $0) }
-        if let inside = m["items"] as? [[String: Any]] { let k = inside.compactMap { part($0) }; return m["group"] as? Bool == true ? UIMenu(options: .displayInline, children: k) : UIMenu(title: name, subtitle: sub, image: icon, children: k) }
+        if let inside = m["items"] as? [[String: Any]] { let k = inside.compactMap { part($0) }; if m["side"] as? Bool == true { return UIMenu(options: .displayInline, preferredElementSize: .medium, children: k) }; return m["group"] as? Bool == true ? UIMenu(options: .displayInline, children: k) : UIMenu(title: name, subtitle: sub, image: icon, children: k) }
         guard let id = m["id"] as? String, let d = try? JSONEncoder().encode([id]), let arg = String(data: d, encoding: .utf8) else { return nil }
-        return UIAction(title: name, subtitle: sub, image: icon, attributes: m["bad"] as? Bool == true ? .destructive : [], state: m["on"] as? Bool == true ? .on : .off) { [weak self] _ in self?.tell("window.tankChose && tankChose(...\(arg))") }
+        var how: UIMenuElement.Attributes = []; if m["bad"] as? Bool == true { how.insert(.destructive) }; if m["stay"] as? Bool == true { how.insert(.keepsMenuPresented) }
+        return UIAction(title: name, subtitle: sub, image: icon, attributes: how, state: m["on"] as? Bool == true ? .on : .off) { [weak self] _ in self?.tell("window.tankChose && tankChose(...\(arg))") }
     }
     private func lifted() -> UITargetedPreview? {
         guard let p = held, web.window != nil else { return nil }
         let v = p.picture.map { UIImageView(image: $0) as UIView } ?? web.resizableSnapshotView(from: p.rect, afterScreenUpdates: false, withCapInsets: .zero) ?? UIView(); v.frame = CGRect(origin: .zero, size: p.rect.size)
-        let look = UIPreviewParameters(); look.backgroundColor = .clear; look.visiblePath = UIBezierPath(roundedRect: v.bounds, cornerRadius: p.radius)
+        let look = UIPreviewParameters(); look.backgroundColor = .clear; look.visiblePath = UIBezierPath(cgPath: CGPath(roundedRect: v.bounds, cornerWidth: min(p.radius, v.bounds.width / 2), cornerHeight: min(p.radius, v.bounds.height / 2), transform: nil))
         return UITargetedPreview(view: v, parameters: look, target: UIPreviewTarget(container: web, center: CGPoint(x: p.rect.midX, y: p.rect.midY)))
     }
     func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? { lifted() }
     func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? { lifted() }
     /* While the picture floats, its place in the page stays empty. */
     func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { tell("window.tankHeld && tankHeld(2)") }
-    func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { if let a { a.addCompletion { [weak self] in self?.settle() } } else { settle() } }
-    private func settle() { tell("window.tankHeld && tankHeld(0)") }
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { let p = held; if let a { a.addCompletion { [weak self] in self?.settle(p) } } else { settle(p) } }
+    /* The floating picture is gone at once, the page needs a moment to show the real thing again. Its picture stays in place until then, so nothing blinks. */
+    private func settle(_ p: Press?) {
+        let still = p?.picture.map { UIImageView(image: $0) }; if let still, let p { still.frame = p.rect; view.insertSubview(still, aboveSubview: web) }; if held?.id == p?.id { held = nil }
+        web.callAsyncJavaScript("window.tankHeld && tankHeld(0); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30))))", arguments: [:], in: nil, in: .page) { _ in still?.removeFromSuperview() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { still?.removeFromSuperview() }
+    }
 
     func leave(_ u: URL) { }
     func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy { guard let u = a.request.url else { return .cancel }; if u.scheme == Files.scheme || u.scheme == "about" { return .allow }; if a.navigationType == .linkActivated { leave(u) }; return .cancel }

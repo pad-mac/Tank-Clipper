@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { buzz, pic, read, type Card } from '../api.ts';
+import { buzz, pic, read, warm, type Card } from '../api.ts';
 import { count, go, n, oops, touch, useOffline, useStamp, useWide } from '../state.ts';
 import { Empty, Ic, Img, Masonry, Se, Tiles, useWidth } from '../ui.tsx';
 import { News } from '../news.tsx';
@@ -16,7 +16,7 @@ const ago = (ms: number) => { const d = ms / DAY; return d < 1.5 ? 'Today' : d <
 
 /** Loads a stretch of the depths only when it comes near. Its height is known before, so nothing jumps. */
 function Part({ k, at, size, b, now, width }: { k: string; at: number; size: number; b: Block; now: number; width: number }) {
-  const ref = useRef<HTMLDivElement>(null), [items, set] = useState<Card[] | null>(null), [near, setNear] = useState(false), rows = Math.ceil(size / b.cols), tile = (width - b.gap * (b.cols - 1)) / b.cols, stamp = useStamp();
+  const ref = useRef<HTMLDivElement>(null), [items, set] = useState<Card[] | null>(() => warm.get(`depth:${k}:${at}`)?.items ?? null), [near, setNear] = useState(false), rows = Math.ceil(size / b.cols), tile = (width - b.gap * (b.cols - 1)) / b.cols, stamp = useStamp();
   useEffect(() => { const o = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: '1400px 0px' }); o.observe(ref.current!); return () => o.disconnect(); }, []);
   useEffect(() => { if (!near) return; let on = true; read<{ items: Card[] }>(`/api/depth?key=${k}&offset=${at}&limit=${size}&now=${now}`, `depth:${k}:${at}`).then((d) => on && set(d.items), () => {}); return () => { on = false; }; }, [near, k, at, size, now, stamp]);
   return <div ref={ref} style={`height:${rows * tile + (rows - 1) * b.gap}px`}>{near && <Tiles items={items ?? Array(size).fill(null)} cols={b.cols} gap={b.gap} r={b.r} text={b.text} />}</div>;
@@ -64,15 +64,16 @@ export function Surface({ away, on, picked, first }: { away: boolean; on?: (i: C
 }
 
 function Gauge({ of, now }: { of: { current: HTMLDivElement | null }; now: number }) {
-  const [p, set] = useState(0), [on, show] = useState(false), [name, setName] = useState('Today'), [able, setAble] = useState(false), said = useRef(''), drag = useRef(false), hide = useRef(0);
+  const [p, set] = useState(0), [on, show] = useState(false), [name, setName] = useState('Today'), [able, setAble] = useState(false), said = useRef(''), drag = useRef(false), hide = useRef(0), notch = useRef(-1), felt = useRef(0);
   const wake = () => { show(true); clearTimeout(hide.current); hide.current = window.setTimeout(() => { if (!drag.current) show(false); }, 1100); };
   useEffect(() => {
-    const el = of.current!; const f = (quiet?: boolean) => { const m = el.scrollHeight - el.clientHeight; setAble(m > el.clientHeight * 0.6); set(m > 0 ? Math.min(1, Math.max(0, el.scrollTop / m)) : 0); const mid = el.getBoundingClientRect().top + el.clientHeight * 0.5; let label = 'Today'; if (el.scrollTop > 160) label = 'Surface'; el.querySelectorAll<HTMLElement>('section[data-age]').forEach((s) => { const b = s.getBoundingClientRect(); if (b.top < mid) { const parts = s.dataset.age!; label = ago(Number(parts)); } }); if (drag.current && said.current !== label) buzz('select'); said.current = label; setName(label); if (!quiet) wake(); };
+    const el = of.current!; const f = (quiet?: boolean) => { const m = el.scrollHeight - el.clientHeight; setAble(m > el.clientHeight * 0.6); set(m > 0 ? Math.min(1, Math.max(0, el.scrollTop / m)) : 0); const mid = el.getBoundingClientRect().top + el.clientHeight * 0.5; let label = 'Today'; if (el.scrollTop > 160) label = 'Surface'; el.querySelectorAll<HTMLElement>('section[data-age]').forEach((s) => { const b = s.getBoundingClientRect(); if (b.top < mid) { const parts = s.dataset.age!; label = ago(Number(parts)); } }); if (drag.current && said.current !== label) buzz('light'); said.current = label; setName(label); if (!quiet) wake(); };
     const h = () => f(), o = new ResizeObserver(() => f(true)); el.addEventListener('scroll', h, { passive: true }); o.observe(el.firstElementChild!); return () => { el.removeEventListener('scroll', h); o.disconnect(); clearTimeout(hide.current); };
   }, [now]);
-  const seek = (e: PointerEvent) => { const el = of.current!, b = (e.currentTarget as HTMLElement).getBoundingClientRect(); el.scrollTop = Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)) * (el.scrollHeight - el.clientHeight); };
-  if (!able) return null; const N = 41;
+  /* Every line you pass is felt, like the wheel of a timer. */
+  const N = 41, seek = (e: PointerEvent, first?: boolean) => { const el = of.current!, b = (e.currentTarget as HTMLElement).getBoundingClientRect(), u = Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)), at = Math.round(u * (N - 1)); if (at !== notch.current) { notch.current = at; if (!first && e.timeStamp - felt.current > 24) { felt.current = e.timeStamp; buzz('tick'); } } el.scrollTop = u * (el.scrollHeight - el.clientHeight); };
+  if (!able) return null;
   return <><div class="thumb" aria-hidden="true" style={`opacity:${on ? 0 : 1}`}><i style={`top:${p * 100}%;margin-top:${-40 * p}px`} /></div>
     <div class={`gauge${on ? ' on' : ''}`}><div>{Array.from({ length: N }, (_, i) => { const u = i / (N - 1), x = u - p; return <i style={`top:${u * 100}%;width:${Math.round(8 + 16 * Math.exp(-x * x * 220))}px;background:var(${Math.abs(x) < 0.03 ? '--tick2' : '--tick'})`} />; })}<span class="num" style={`top:${p * 100}%`}>{name}</span>
-      <button type="button" aria-label="Drag to change depth" tabIndex={-1} onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); seek(e); wake(); }} onPointerMove={(e) => { if (drag.current) seek(e); }} onPointerUp={() => { drag.current = false; wake(); }} onPointerCancel={() => { drag.current = false; wake(); }} /></div></div></>;
+      <button type="button" aria-label="Drag to change depth" tabIndex={-1} onPointerDown={(e) => { drag.current = true; e.currentTarget.setPointerCapture(e.pointerId); buzz('ready'); seek(e, true); wake(); }} onPointerMove={(e) => { if (drag.current) seek(e); }} onPointerUp={() => { drag.current = false; wake(); }} onPointerCancel={() => { drag.current = false; wake(); }} /></div></div></>;
 }

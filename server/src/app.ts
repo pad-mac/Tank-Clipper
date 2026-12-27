@@ -13,6 +13,7 @@ import { keepFont, ownFont } from './fonts.ts';
 import { icon } from './icons.ts';
 import * as imp from './imports.ts';
 import * as it from './items.ts';
+import { MOST } from './sources/x.ts';
 import { download, filePath, intake, mediaRow, setMedia, SIZES, thumb } from './media.ts';
 import type { Given } from './sources/web.ts';
 import './work.ts';
@@ -58,11 +59,12 @@ export async function build() {
   app.get('/api/font', async (q, r) => { const f = ownFont(me(q)); if (!f) throw new Bad('No font added', 404); return r.type('font/ttf').header('cache-control', 'private, no-cache').send(f); });
 
   // ---------- saving
+  const many = (v: unknown) => (v === 'all' ? MOST : [50, 100].includes(Number(v)) ? Number(v) : undefined);
   app.post('/api/preview', async (q) => {
     const u = me(q), url = it.cleanUrl(String(body(q).url ?? '')); const known = it.existing(u, it.dedupeOf(url));
     let d: it.Draft; try { d = await it.draft(u, url, given(body(q).page)); } catch (e: any) { if (e instanceof Bad) throw e; throw new Bad(e?.message && !/fetch failed|abort|ENOTFOUND|EAI/i.test(e.message) ? e.message : 'That page could not be reached. You can still save the link.', 502); }
     const old = known ?? it.existing(u, d.dedupe), extra = old && it.cards([old])[0], site = d.source;
-    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, has: (d.data.lists ?? []).map((l: any) => ({ name: l.name, n: l.rows.filter((r: string[]) => !r[0].startsWith('# ')).length })), blocked: !!d.data.blocked, why: d.data.blocked ? it.why(d.data.why, site) : undefined, mends: !!old && !d.data.blocked && it.lacking(old), shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
+    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, replies: d.data.replies ?? 0, has: (d.data.lists ?? []).map((l: any) => ({ name: l.name, n: l.rows.filter((r: string[]) => !r[0].startsWith('# ')).length })), blocked: !!d.data.blocked, why: d.data.blocked ? it.why(d.data.why, site) : undefined, mends: !!old && !d.data.blocked && it.lacking(old), shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
   });
   app.post('/api/uploads', async (q) => {
     me(q); const out: any[] = [];
@@ -70,7 +72,7 @@ export async function build() {
     if (!out.length) throw new Bad('Choose a file'); return { files: out };
   });
   app.get('/api/uploads/:id', async (q, r) => { me(q); const f = it.uploads.get(p(q)); if (!f) throw new Bad('Not found', 404); return r.type(f.file.mime).send(createReadStream(filePath(f.file.hash, f.file.mime))); });
-  app.post('/api/items', async (q) => { const b = body(q), g = !b.draft && b.url ? given(b.page) : undefined; return it.save(me(q), { url: b.url, draft: b.draft ?? (g && it.quick(me(q), String(b.url), g)), text: b.text, title: b.title, uploads: Array.isArray(b.uploads) ? b.uploads.slice(0, 60) : undefined, images: Array.isArray(b.images) ? b.images.map(Number) : undefined, category: b.category, currents: Array.isArray(b.currents) ? b.currents : [], priority: b.priority, split: !!b.split }); });
+  app.post('/api/items', async (q) => { const b = body(q), g = !b.draft && b.url ? given(b.page) : undefined; return it.save(me(q), { url: b.url, draft: b.draft ?? (g && it.quick(me(q), String(b.url), g)), text: b.text, title: b.title, uploads: Array.isArray(b.uploads) ? b.uploads.slice(0, 60) : undefined, images: Array.isArray(b.images) ? b.images.map(Number) : undefined, category: b.category, currents: Array.isArray(b.currents) ? b.currents : [], priority: b.priority, split: !!b.split, many: many(b.comments) }); });
 
   // ---------- reading
   app.get('/api/surface', async (q) => { const o = qs(q); return it.surface(me(q), now(o.now), num(o.since, Date.now() - 86_400_000, 1e15), num(o.offset, 0), num(o.limit, 60, 200)); });
@@ -81,6 +83,9 @@ export async function build() {
   app.patch('/api/items/:id', async (q) => { const u = me(q); it.update(u, p(q), body(q)); return it.detail(u, p(q)); });
   app.post('/api/items/:id/split', async (q) => ({ books: it.split(me(q), p(q)) }));
   app.post('/api/items/:id/reread', async (q) => { const u = me(q), g = given(body(q).page), r = await it.reread(u, p(q), g, !!g && body(q).quiet === true); if (g && !r.read) it.tried(u, p(q), 'help'); return { ...r, item: it.detail(u, p(q)) }; });
+  app.post('/api/items/:id/comments', async (q) => { const u = me(q), n = many(body(q).many); if (n) it.askMore(u, p(q), n); return it.detail(u, p(q)); });
+  app.get('/api/items/:id/photos', async (q) => ({ photos: await it.offered(me(q), p(q)) }));
+  app.post('/api/items/:id/photo', async (q) => { const u = me(q), b = body(q); await it.face(u, p(q), { ...(typeof b.media === 'string' && { media: b.media }), ...(typeof b.upload === 'string' && { upload: b.upload }), ...(typeof b.src === 'string' && { src: b.src }) }); return it.detail(u, p(q)); });
   /* Your own devices may be let in where this server is not. They ask what is missing and bring it here. */
   app.get('/api/wanted', async (q) => it.wanted(me(q)));
   app.post('/api/wanted/:id/missed', async (q) => { it.tried(me(q), p(q), body(q).k === 'seek' ? 'seek' : 'help'); return {}; });

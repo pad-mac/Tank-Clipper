@@ -1,39 +1,63 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { createPortal } from 'preact/compat';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { pic, type Card, type Current, type Pic } from './api.ts';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { pic, type Card, type Current } from './api.ts';
 import { draw, wave } from './flow.ts';
 import { ICONS, type Icon } from './icons.ts';
-import { back, category, placeOf, useNote } from './state.ts';
+import { calmed, typing } from './keys.ts';
+import { back, category, placeOf, swiped, useNote } from './state.ts';
 
 export function Ic({ n, s = 22, w = 1.7 }: { n: Icon; s?: number; w?: number }) { const [k, x, y, p] = ICONS[n]; return <svg aria-hidden="true" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={(w / k).toFixed(3)} stroke-linecap="round" stroke-linejoin="round" style="display:block;flex:none"><g transform={`translate(12 12) scale(${k}) translate(${x} ${y})`} dangerouslySetInnerHTML={{ __html: p }} /></svg>; }
 type SeProps = { s?: number; l?: number; as?: 'h1' | 'h2' | 'div' | 'span'; class?: string; children: ComponentChildren; style?: string };
 /** A title. Always the title font; everything else in the app is Intern. */
 export const Se = ({ s = 20, l = 1.23, as: T = 'div', class: c = '', children, style = '' }: SeProps) => <T class={`se ${c}`} style={`--s:${s};--l:${l};${style}`}>{children}</T>;
-export const Circ = ({ n, label, on, href }: { n: Icon; label: string; on?: () => void; href?: string }) => href ? <a class="circ" href={href} aria-label={label} title={label}><Ic n={n} /></a> : <button type="button" class="circ" onClick={on} aria-label={label} title={label}><Ic n={n} /></button>;
+export const Circ = ({ n, label, on, href, at }: { n: Icon; label: string; on?: () => void; href?: string; at?: (el: HTMLElement) => void }) => href ? <a class="circ" href={href} aria-label={label} title={label}><Ic n={n} /></a> : <button type="button" class="circ" onClick={(e) => (at ? at(e.currentTarget) : on?.())} aria-label={label} title={label}><Ic n={n} /></button>;
 export const Bar = ({ to = '/', children }: { to?: string; children?: ComponentChildren }) => <div class="row between"><Circ n="back" label="Back" on={() => back(to)} /><div class="row" style="gap:8px">{children}</div></div>;
 export const Head = ({ a, b, on }: { a: string; b?: string; on?: () => void }) => <div class="row between" style="align-items:baseline"><Se as="h2">{a}</Se>{on ? <button type="button" class="k" style="height:24px" onClick={on}>{b}</button> : b && <span class="k num">{b}</span>}</div>;
 export const Toggle = ({ a, b, on, set }: { a: string; b?: string; on: boolean; set: (v: boolean) => void }) => <button type="button" role="switch" aria-checked={on} class="line tall" onClick={() => set(!on)}><span class="col grow" style="gap:2px"><b>{a}</b>{b && <span class="k">{b}</span>}</span><span class="switch"><i /></span></button>;
 export const Trio = <T extends string>({ v, set, of, label }: { v: T; set: (v: T) => void; of: [T, string][]; label: string }) => <div class="trio" role="group" aria-label={label}>{of.map(([k, n]) => <button type="button" aria-pressed={v === k} onClick={() => set(k)}>{n}</button>)}</div>;
 export const Avatar = ({ name, s = 36 }: { name: string; s?: number }) => <div aria-hidden="true" class="av" style={`width:${s}px;height:${s}px;font-size:${Math.round(s * 0.4)}px`}>{[...name.trim()][0]?.toUpperCase() ?? '·'}</div>;
 export const Empty = ({ a, b, children }: { a: string; b?: string; children?: ComponentChildren }) => <div class="empty"><Se s={22}>{a}</Se>{b && <p class="k" style="max-width:300px;line-height:1.45">{b}</p>}{children}</div>;
+/** Pictures this device has shown since it was opened. They are there at once, all others when they arrive. */
+export const had = new Set<string>();
 /** A picture that does not arrive leaves a quiet empty place. */
-export const Img = (p: JSX.IntrinsicElements['img']) => <img loading="lazy" decoding="async" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} onLoad={(e) => { e.currentTarget.style.visibility = ''; }} {...p} />;
+export const Img = (p: JSX.IntrinsicElements['img']) => { const was = had.has(p.src as string); return <img loading={was ? 'eager' : 'lazy'} decoding={was ? 'sync' : 'async'} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} onLoad={(e) => { e.currentTarget.style.visibility = ''; had.add(p.src as string); }} {...p} />; };
+/** Fades in what was not there when a page opened, and what replaces it. A page you come back to stands still. */
+export function useSoft(ready: boolean, kind = '') { const first = useRef({ still: ready || swiped, kind, moved: false }), f = first.current; if (f.kind !== kind) f.moved = true; return ready && (f.moved || !f.still) ? ' soft' : ''; }
 
 /** Above everything, wherever it is called from. Inside a scrolling page, iOS would put it under the navigation.
     No aria-modal inside: after it is gone, iOS keeps the rest of the page hidden from VoiceOver. */
 export const Over = ({ children }: { children: ComponentChildren }) => createPortal(<>{children}</>, document.getElementById('over')!);
+const low = () => innerWidth < 1080 && document.documentElement.dataset.share === undefined, EASE = 'cubic-bezier(.32, .72, 0, 1)';
+/** A sheet leaves the page at once. A copy of it slides away, so whatever closed it need not wait. */
+function farewell(el: HTMLElement) {
+  if (still.matches || document.documentElement.dataset.share !== undefined) return;
+  const veil = el.parentElement!, shade = getComputedStyle(veil).backgroundColor, from = getComputedStyle(el).transform, copy = veil.cloneNode(true) as HTMLElement, s = copy.firstElementChild as HTMLElement, far = innerHeight - el.getBoundingClientRect().top + 8 + (from === 'none' ? 0 : new DOMMatrix(from).m42);
+  s.removeAttribute('role'); copy.inert = true; copy.style.cssText += ';animation:none;pointer-events:none;background:transparent'; s.style.animation = 'none'; s.style.transform = ''; document.body.append(copy); s.scrollTop = el.scrollTop; const a = el.querySelectorAll('.grow'), b = s.querySelectorAll('.grow'); a.forEach((x, i) => { if (x.scrollTop) b[i].scrollTop = x.scrollTop; });
+  copy.animate([{ backgroundColor: shade }, { backgroundColor: 'transparent' }], { duration: 260, easing: 'ease-out' }); s.animate(low() ? [{ transform: from }, { transform: `translateY(${far}px)` }] : [{ opacity: 1 }, { opacity: 0, transform: 'translateY(10px)' }], { duration: low() ? 340 : 160, easing: EASE, fill: 'forwards' }).onfinish = () => copy.remove(); setTimeout(() => copy.remove(), 600);
+}
+/** Swiping a sheet down closes it. What scrolls inside scrolls back to its beginning first, and an open keyboard goes first. */
+function pull(el: HTMLElement, done: () => void) {
+  const veil = el.parentElement!; let on: boolean | null = false, x = 0, y = 0, by = 0, was = 0, at = 0, v = 0;
+  const start = (e: TouchEvent) => { on = e.touches.length === 1 && low() && !typing() && !(e.target as HTMLElement).closest('input[type=range]') ? null : false; x = e.touches[0].clientX; y = e.touches[0].clientY; by = was = v = 0; for (let n = e.target as HTMLElement | null; n && n !== veil; n = n.parentElement) if (n.scrollTop > 0) on = false; };
+  const move = (e: TouchEvent) => {
+    if (on === false) return; const dx = e.touches[0].clientX - x, dy = e.touches[0].clientY - y;
+    if (on === null) { if (dy < 0 || Math.abs(dx) > dy) { if (Math.hypot(dx, dy) > 1) on = false; return; } if (e.cancelable) e.preventDefault(); if (dy < 6) return; on = true; el.style.animation = 'none'; veil.style.animation = 'none'; y += 6; return; }
+    if (e.cancelable) e.preventDefault(); by = Math.max(0, dy); const t = e.timeStamp; if (t > at) v = 0.6 * v + 0.4 * ((by - was) / Math.min(64, t - at)); was = by; at = t; el.style.transform = `translateY(${by}px)`; veil.style.backgroundColor = `rgba(0, 0, 0, ${(0.55 * (1 - Math.min(1, by / el.offsetHeight) * 0.8)).toFixed(3)})`;
+  };
+  const end = () => { if (on !== true) return void (on = false); on = false; if (by > Math.min(130, el.offsetHeight * 0.3) || v > 0.6) return done(); if (by) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: 320, easing: EASE }); el.style.transform = ''; veil.style.backgroundColor = ''; };
+  el.addEventListener('touchstart', start, { passive: true }); el.addEventListener('touchmove', move, { passive: false }); el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+}
 export function Sheet({ close, children, title, full }: { close: () => void; children: ComponentChildren; title?: ComponentChildren; full?: boolean }) {
-  const ref = useRef<HTMLDivElement>(null), from = useRef(document.activeElement as HTMLElement | null);
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }; addEventListener('keydown', k); if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true }); return () => { removeEventListener('keydown', k); from.current?.focus?.({ preventScroll: true }); }; }, []);
-  /* The keyboard covers the lower part of the page: lift the sheet above it. */
-  const [kb, setKb] = useState(0); useEffect(() => { const v = visualViewport; if (!v) return; const f = () => setKb(Math.max(0, innerHeight - v.height - v.offsetTop)); v.addEventListener('resize', f); v.addEventListener('scroll', f); return () => { v.removeEventListener('resize', f); v.removeEventListener('scroll', f); }; }, []);
-  return <Over><div class="veil" style={kb > 80 ? `bottom:${kb}px` : ''} onClick={(e) => e.target === e.currentTarget && close()}><div ref={ref} tabIndex={-1} role="dialog" class={`sheet${full ? ' full' : ''}${kb > 80 ? ' typing' : ''}`} style="outline:0">{title && <div class="row between" style="gap:12px"><div class="grow">{typeof title === 'string' ? <Se s={24} as="h1">{title}</Se> : title}</div><Circ n="close" label="Close" on={close} /></div>}{children}</div></div></Over>;
+  const ref = useRef<HTMLDivElement>(null), from = useRef(document.activeElement as HTMLElement | null), done = useRef(close); done.current = close;
+  useLayoutEffect(() => { const el = ref.current!; pull(el, () => done.current()); return () => farewell(el); }, []);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }; addEventListener('keydown', k); if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true }); return () => { removeEventListener('keydown', k); if (!from.current?.matches?.('input, textarea')) from.current?.focus?.({ preventScroll: true }); }; }, []);
+  return <Over><div class="veil" onClick={(e) => e.target === e.currentTarget && !calmed() && close()}><div ref={ref} tabIndex={-1} role="dialog" class={`sheet${full ? ' full' : ''}`} style="outline:0">{title && <div class="row between" style="gap:12px"><div class="grow">{typeof title === 'string' ? <Se s={24} as="h1">{title}</Se> : title}</div><Circ n="close" label="Close" on={close} /></div>}{children}</div></div></Over>;
 }
 export type Act = { label: string; sub?: string; go: () => void };
 export const Menu = ({ acts, close, title }: { acts: (Act | false | null | undefined)[]; close: () => void; title: string }) => <Sheet close={close} title={title}><div class="box">{acts.filter((a): a is Act => !!a).map((a) => <button type="button" class="line" onClick={() => { close(); a.go(); }}><span class="col" style="gap:2px"><b>{a.label}</b>{a.sub && <span class="k">{a.sub}</span>}</span><span style="color:var(--ink3)"><Ic n="chev" s={18} /></span></button>)}</div></Sheet>;
 export const Sure = ({ title, text, act, go: f, close }: { title: string; text: string; act: string; go: () => void; close: () => void }) => <Sheet close={close} title={title}><p class="k2" style="line-height:1.5">{text}</p><button type="button" class="pill" onClick={() => { close(); f(); }}>{act}</button></Sheet>;
-export function Ask({ title, value = '', hint, act = 'Save', done, close, type = 'text' }: { title: string; value?: string; hint: string; act?: string; done: (v: string) => void; close: () => void; type?: 'text' | 'password' }) { const [v, set] = useState(value), ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus(); }, []); return <Sheet close={close} title={title}><form class="col" style="gap:14px" onSubmit={(e) => { e.preventDefault(); if (v.trim()) { done(v.trim()); close(); } }}><label class="field"><span class="hide">{hint}</span><input ref={ref} type={type as 'text'} value={v} placeholder={hint} onInput={(e) => set(e.currentTarget.value)} autocomplete="off" /></label><button class="pill" disabled={!v.trim()}>{act}</button></form></Sheet>; }
+export function Ask({ title, value = '', hint, act = 'Save', done, close, type = 'text' }: { title: string; value?: string; hint: string; act?: string; done: (v: string) => void; close: () => void; type?: 'text' | 'password' }) { const [v, set] = useState(value), ref = useRef<HTMLInputElement>(null); useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []); return <Sheet close={close} title={title}><form class="col" style="gap:14px" onSubmit={(e) => { e.preventDefault(); if (v.trim()) { done(v.trim()); close(); } }}><label class="field"><span class="hide">{hint}</span><input ref={ref} type={type as 'text'} value={v} placeholder={hint} onInput={(e) => set(e.currentTarget.value)} autocomplete="off" enterkeyhint="done" /></label><button class="pill" disabled={!v.trim()}>{act}</button></form></Sheet>; }
 export function Toast() { const n = useNote(); return n ? <div class="note" role="status"><span>{n.text}</span>{n.act && <button type="button" onClick={n.act.go}>{n.act.label}</button>}</div> : null; }
 
 /* One slow clock for every swirl on screen. It stands still while nothing is in view, and for whoever asked their device for less motion. */
@@ -42,7 +66,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)'), moving = new Set<(
 const wake = () => { beat ||= window.setTimeout(() => requestAnimationFrame((now) => { beat = 0; moving.forEach((f) => f(now / 1000)); if (moving.size) wake(); }), 60); };
 new MutationObserver(() => inked.forEach((f) => f())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone'] });
 /** A current's own line pattern, see flow.ts. */
-export function Flow({ c, w, h, sw = 1.2, color = 'var(--ink2)', calm }: { c: Pick<Current, 'id' | 'count' | 'acts'>; w?: number; h: number; sw?: number; color?: string; calm?: boolean }) {
+export function Flow({ c, w, h, sw = 1, color = 'var(--thread)', calm }: { c: Pick<Current, 'id' | 'count' | 'acts'>; w?: number; h: number; sw?: number; color?: string; calm?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const el = ref.current!, x = el.getContext('2d')!, o = wave(c, h); let width = 0, ink = '';
@@ -78,26 +102,12 @@ export function Masonry({ items, cols, width, on, picked, here }: { items: Card[
 }
 /** One big card after the other. */
 export const Stream = ({ items, here }: { items: Card[]; here?: string[] }) => <div class="stream">{items.map((i) => <Piece key={i.id} i={i} here={here} big />)}</div>;
-/** Pictures only, edge to edge: every row is filled to the full width and keeps the shape of each picture. One picture stands for its entry, or every picture is shown. */
-export function Rows({ items, every }: { items: Card[]; every?: boolean }) {
-  type Cell = { i: Card; m: Pic; r: number };
-  const [ref, w] = useWidth<HTMLDivElement>(), gap = 2, rows = useMemo(() => {
-    const goal = w < 700 ? w * 0.31 : Math.min(250, Math.max(200, w * 0.2)), out: { h: number; full: boolean; items: Cell[] }[] = []; let row: Cell[] = [], sum = 0; if (!w) return out;
-    const high = (n: number, s: number) => (w - gap * (n - 1)) / s;
-    for (const i of items) for (const m of every ? i.media : i.media.slice(0, 1)) {
-      const r = m.w && m.h ? Math.min(2.6, Math.max(0.45, m.w / m.h)) : 1;
-      /* Break the row where its height comes closest to the goal. */
-      if (row.length && high(row.length + 1, sum + r) < goal && high(row.length, sum) - goal < goal - high(row.length + 1, sum + r)) { out.push({ h: high(row.length, sum), full: true, items: row }); row = []; sum = 0; }
-      row.push({ i, m, r }); sum += r; if (high(row.length, sum) <= goal) { out.push({ h: high(row.length, sum), full: true, items: row }); row = []; sum = 0; }
-    }
-    if (row.length) { const h = high(row.length, sum), full = h < goal * 1.35; out.push({ h: full ? h : goal, full, items: row }); } return out;
-  }, [items, w, every]);
-  return <div ref={ref} class="rows">{rows.map((l) => <div key={l.items[0].m.id} style={`height:${l.h.toFixed(2)}px;contain-intrinsic-size:auto ${l.h.toFixed(0)}px`}>{l.items.map(({ i, m, r }) => <a key={m.id} href={`#/i/${i.id}${m === i.media[0] ? '' : `?at=${m.id}`}`} aria-label={i.title || i.author || 'Saved picture'} style={l.full ? `flex:${r.toFixed(4)} 1 0` : `flex:none;width:${(l.h * r).toFixed(2)}px`}><Img src={pic(m.id, l.h * r * Math.min(3, devicePixelRatio) > 400 ? 'm' : 's')} alt={m.alt || i.title} />{i.video && m === i.media[0] && <span class="play" />}</a>)}</div>)}</div>;
-}
 export const Tiles = ({ items, cols, gap, r, text }: { items: (Card | null)[]; cols: number; gap: number; r: number; text: boolean }) => <div class="tiles" style={`grid-template-columns:repeat(${cols},minmax(0,1fr));gap:${gap}px`}>{items.map((i) => !i ? <a style={`border-radius:${r}px`} /> : <a key={i.id} href={`#/i/${i.id}`} aria-label={i.title || i.author || 'Saved thing'} style={`border-radius:${r}px`}>{i.media[0] ? <Img src={pic(i.media[0].id, 's')} alt="" /> : text ? <p>{i.kind === 'person' || i.kind === 'book' ? i.title : words(i)}</p> : <span class="bars"><i style="width:90%" /><i style="width:70%" /><i style="width:80%" /></span>}</a>)}</div>;
 export const Cover = ({ i }: { i: Card }) => i.media[0] ? <Img class="cover" src={pic(i.media[0].id, 'm')} alt={`Cover of ${i.title || 'an untitled book'}`} /> : i.kind === 'post' || i.kind === 'text' ? <div class="cover blank"><span class="tiny" style="color:var(--ink2);line-height:1.45">{i.text}</span></div> : <div class="cover blank"><Se s={15} l={1.23}>{i.title || 'Untitled'}</Se><span class="tiny" style="color:var(--ink2)">{i.sub || i.author}</span></div>;
 export const Book = ({ i }: { i: Card }) => <a class="col" style="gap:8px" href={`#/i/${i.id}`}><Cover i={i} />{!(i.kind === 'image' && !i.title) && <span class="col" style="gap:2px"><Se s={15.5}>{(i.kind === 'post' ? i.author : i.title) || 'Untitled'}</Se>{i.kind !== 'post' && (i.sub || i.author) && <span class="tiny">{i.sub || i.author}</span>}</span>}</a>;
 export const Line = ({ i, right }: { i: Card; right?: ComponentChildren }) => { const book = i.kind === 'book' || category(i.category)?.type === 'books', at = `width:${book ? 36 : 54}px;height:54px;flex:none;border-radius:${book ? 5 : 10}px;background:var(--panel2);`; return <a class="row" href={`#/i/${i.id}`} style="gap:14px;min-height:72px;padding:9px 0;border-top:1px solid var(--line)">{i.media[0] ? <Img src={pic(i.media[0].id, 's')} alt="" style={`${at}object-fit:cover`} /> : <span class="bars" style={`${at}justify-content:center`}><i style="width:90%" /><i style="width:70%" /><i style="width:80%" /></span>}<span class="col grow" style="gap:2px"><Se s={18} class="cut">{(i.kind === 'post' ? i.author : i.title) || 'Untitled'}</Se><span class="k cut">{i.kind === 'post' || i.kind === 'text' ? i.text : i.kind === 'link' ? <Site s={i.source} /> : i.sub || i.author || i.source}</span></span>{right ?? <span class="k num">{i.year}</span>}</a>; };
-export function useWidth<T extends HTMLElement>() { const ref = useRef<T>(null), [w, set] = useState(0); useEffect(() => { const el = ref.current; if (!el) return; const o = new ResizeObserver(() => { if (el.clientWidth) set(el.clientWidth); }); o.observe(el); set(el.clientWidth); return () => o.disconnect(); }, []); return [ref, w] as const; }
-/** Remembers how far a screen was scrolled, so going back lands where you left. */
-const spots = new Map<string, number>(); export const useSpot = (key: string, ready: boolean) => { const ref = useRef<HTMLDivElement>(null); useEffect(() => { const el = ref.current; if (!el || !ready) return; el.scrollTop = spots.get(key) ?? 0; const f = () => spots.set(key, el.scrollTop); el.addEventListener('scroll', f, { passive: true }); return () => el.removeEventListener('scroll', f); }, [key, ready]); return ref; };
+/* The width a list had last time is almost always its width now, so its first picture is already the right one. */
+const widths = new Map<string, number>();
+export function useWidth<T extends HTMLElement>(kind = '') { const ref = useRef<T>(null), k = `${kind}:${innerWidth}`, [w, set] = useState(kind ? widths.get(k) ?? 0 : 0); useLayoutEffect(() => { const el = ref.current; if (!el) return; const f = () => { if (el.clientWidth) { if (kind) widths.set(`${kind}:${innerWidth}`, el.clientWidth); set(el.clientWidth); } }, o = new ResizeObserver(f); o.observe(el); f(); return () => o.disconnect(); }, []); return [ref, w] as const; }
+/** Remembers how far a screen was scrolled, so going back lands where you left, before anything is drawn. */
+const spots = new Map<string, number>(); export const useSpot = (key: string, ready: boolean) => { const ref = useRef<HTMLDivElement>(null); useLayoutEffect(() => { const el = ref.current; if (!el || !ready) return; const to = spots.get(key) ?? 0; let left = 6, live = true; const put = () => { if (!live) return; el.scrollTop = to; if (el.scrollTop < to - 1 && left--) requestAnimationFrame(put); }; put(); if (el.scrollTop < to - 1) void Promise.resolve().then(put); const f = () => spots.set(key, el.scrollTop), stop = () => { live = false; }; el.addEventListener('scroll', f, { passive: true }); el.addEventListener('touchstart', stop, { passive: true }); return () => { live = false; el.removeEventListener('scroll', f); el.removeEventListener('touchstart', stop); }; }, [key, ready]); return ref; };
