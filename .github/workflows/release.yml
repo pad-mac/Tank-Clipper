@@ -54,7 +54,7 @@ jobs:
           export PATH="/tmp/xcodegen/bin:$PATH"; xcodegen --version || brew install xcodegen
           cp -R web/dist ios/Web; rm -f ios/Web/sw.js ios/Web/manifest.webmanifest
           # The newest Xcode here: only what is built with 26 or later wears the current look of iOS.
-          echo "DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)" | tee -a "$GITHUB_ENV"
+          X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -vi beta | sort -V | tail -1 || true); [ -z "$X" ] || echo "DEVELOPER_DIR=$X" | tee -a "$GITHUB_ENV"
           cd ios && sed -i '' "s/MARKETING_VERSION: \"0.1.0\"/MARKETING_VERSION: \"${VERSION#v}\"/; s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"${{ github.run_number }}\"/" project.yml && xcodegen generate
       - name: Build Tank.ipa
         run: |
