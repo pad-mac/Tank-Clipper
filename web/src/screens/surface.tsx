@@ -17,7 +17,7 @@ const ago = (ms: number) => { const d = ms / DAY; return d < 1.5 ? 'Today' : d <
 /** Loads a stretch of the depths only when it comes near. Its height is known before, so nothing jumps. */
 function Part({ k, at, size, b, now, width }: { k: string; at: number; size: number; b: Block; now: number; width: number }) {
   const ref = useRef<HTMLDivElement>(null), [items, set] = useState<Card[] | null>(() => warm.get(`depth:${k}:${at}`)?.items ?? null), [near, setNear] = useState(false), rows = Math.ceil(size / b.cols), tile = (width - b.gap * (b.cols - 1)) / b.cols, stamp = useStamp();
-  useEffect(() => { const o = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: '1400px 0px' }); o.observe(ref.current!); return () => o.disconnect(); }, []);
+  useEffect(() => { const o = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { root: ref.current!.closest('.screen'), rootMargin: '1400px 0px' }); o.observe(ref.current!); return () => o.disconnect(); }, []);
   useEffect(() => { if (!near) return; let on = true; read<{ items: Card[] }>(`/api/depth?key=${k}&offset=${at}&limit=${size}&now=${now}`, `depth:${k}:${at}`).then((d) => on && set(d.items), () => {}); return () => { on = false; }; }, [near, k, at, size, now, stamp]);
   return <div ref={ref} style={`height:${rows * tile + (rows - 1) * b.gap}px`}>{near && <Tiles items={items ?? Array(size).fill(null)} cols={b.cols} gap={b.gap} r={b.r} text={b.text} />}</div>;
 }
@@ -33,7 +33,7 @@ export function Surface({ away, on, picked, first }: { away: boolean; on?: (i: C
   /* Come back after a while and today's things are there. */
   useEffect(() => { let left = Date.now(); const f = () => { if (document.hidden) left = Date.now(); else if (Date.now() - left > 4000) touch(); }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f); }, []);
   const next = useCallback(async () => { if (busy.current || !top || top.items.length >= top.total) return; busy.current = true; try { const m = await read<Top>(`/api/surface?now=${now}&since=${since()}&offset=${top.items.length}`, `surface:${top.items.length}`); const have = new Set(top.items.map((i) => i.id)); setTop({ ...top, items: [...top.items, ...m.items.filter((i) => !have.has(i.id))], total: m.items.length ? m.total : top.items.length }); } catch (e) { oops(e); } finally { busy.current = false; } }, [top, now]);
-  useEffect(() => { const el = more.current; if (!el) return; const o = new IntersectionObserver(([e]) => e.isIntersecting && void next(), { rootMargin: '1200px 0px' }); o.observe(el); return () => o.disconnect(); }, [next]);
+  useEffect(() => { const el = more.current; if (!el) return; const o = new IntersectionObserver(([e]) => e.isIntersecting && void next(), { root: el.closest('.screen'), rootMargin: '1600px 0px' }); o.observe(el); return () => o.disconnect(); }, [next]);
 
   const blocks = useMemo<Block[]>(() => {
     if (!d) return []; const out: Block[] = [], y = new Date(now).getFullYear(), k = wide ? 2 : 1;
