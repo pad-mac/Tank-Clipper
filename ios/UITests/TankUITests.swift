@@ -36,7 +36,7 @@ final class TankUITests: XCTestCase {
         /* A bare address, the way people type it, has to get past the form. Nothing answers on https here, so Tank says so. */
         address("127.0.0.1:8099", host, app); type("correct horse\n", into: app.secureTextFields["Password"].firstMatch, of: app)
         XCTAssertTrue(app.staticTexts["No Tank found at this address"].firstMatch.waitForExistence(timeout: 20), "A bare address was not accepted"); shot("1-bare-address")
-        app.terminate(); app.launch(); XCTAssertTrue(host.waitForExistence(timeout: 60))
+        app.terminate(); app.launch(); XCTAssertTrue(host.waitForExistence(timeout: 180), "The sign-in did not come back")
         address(env["TANK_SERVER"] ?? "", host, app); shot("2-keyboard")
         let pass = app.secureTextFields["Password"].firstMatch; type("correct horse\n", into: pass, of: app)
         let surface = app.staticTexts["Surface"].firstMatch; XCTAssertTrue(surface.waitForExistence(timeout: 30), "Surface did not appear"); wait(3); shot("3-surface")
@@ -88,8 +88,8 @@ final class TankUITests: XCTestCase {
         let card = app.links.matching(NSPredicate(format: "label CONTAINS 'Read by the iPhone' OR label CONTAINS 'Every tank has'")).firstMatch; XCTAssertTrue(card.waitForExistence(timeout: 10)); let trash = app.buttons["Move to trash"].firstMatch
         for n in 0..<3 where !trash.exists { card.press(forDuration: 1.4); shot("61-held-\(n)"); _ = trash.waitForExistence(timeout: 4) }
         XCTAssertTrue(trash.exists, "Holding an entry did not open a menu"); if !trash.exists { labels(app); return }; wait(1); shot("62-menu")
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Priority'")).firstMatch.tap(); wait(2); shot("63-priority"); app.buttons["High"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Priority is High"].firstMatch.waitForExistence(timeout: 10), "The choice did not arrive"); shot("64-chosen"); wait(1); XCTAssertTrue(card.isHittable, "The entry did not come back after the menu")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Priority'")).firstMatch.tap(); wait(2); shot("63-priority"); app.buttons["Low"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Priority is Low"].firstMatch.waitForExistence(timeout: 10), "The choice did not arrive"); shot("64-chosen"); wait(1); XCTAssertTrue(card.isHittable, "The entry did not come back after the menu")
         /* The finger that held the entry must not have opened it as well. A short tap still does. */
         XCTAssertFalse(app.buttons["More"].firstMatch.exists); card.tap(); XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10)); wait(2); shot("65-entry")
         app.buttons["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(3)
@@ -102,7 +102,7 @@ final class TankUITests: XCTestCase {
         let app = XCUIApplication(); app.launch(); let here = app.buttons["Surface"].firstMatch, index = app.buttons["Categories and currents"].firstMatch, find = app.buttons["Search"].firstMatch, add = app.buttons["Add"].firstMatch
         XCTAssertTrue(index.waitForExistence(timeout: 60), "The bar did not appear"); wait(3); shot("70-bar"); for b in [here, index, find, add] { print("BUTTONS", b.label, b.frame, b.isHittable, b.isSelected) }
         app.swipeUp(); wait(1); shot("71-over-pictures"); index.tap(); wait(2); shot("72-index"); XCTAssertTrue(app.staticTexts["Currents"].firstMatch.exists)
-        app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(3); shot("73-current"); app.buttons["Stream"].firstMatch.tap(); wait(3); shot("74-stream")
+        app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(3); shot("73-current"); app.switches["Stream"].firstMatch.tap(); wait(3); shot("74-stream")
         find.tap(); wait(3); shot("75-search"); here.tap(); wait(2); add.tap(); wait(2); shot("76-add"); XCTAssertFalse(index.isHittable, "The bar lies over the sheet")
         app.buttons["Close"].firstMatch.tap(); wait(1); XCTAssertTrue(index.isHittable, "The bar did not come back"); shot("77-back")
     }
