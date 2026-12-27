@@ -1,5 +1,5 @@
 name: Try the iPhone app in a simulator
-# Only by hand, and never part of a release. Needs a Mac with an Apple chip, which can take a while to get.
+# Only by hand, and never part of a release. The Intel Mac has the simulators of iOS 26 and of iOS 18.
 on:
   workflow_dispatch:
     inputs:
@@ -9,24 +9,26 @@ jobs:
   # Tries a piece of native interface on its own, in the new and in the old look of iOS.
   sketch:
     if: inputs.sketch != ''
-    strategy: { fail-fast: false, matrix: { include: [{ on: macos-26, phone: iPhone 17 Pro }, { on: macos-15, phone: iPhone 16 Pro }] } }
-    runs-on: ${{ matrix.on }}
+    strategy: { fail-fast: false, matrix: { ios: ["26.2", "18.5"] } }
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
-      - env: { SKETCH: "${{ inputs.sketch }}" }
+      - env: { SKETCH: "${{ inputs.sketch }}", IOS: "${{ matrix.ios }}", DEVELOPER_DIR: /Applications/Xcode_26.3.app }
         run: |
-          [ -d /Applications/Xcode_26.3.app ] && export DEVELOPER_DIR=/Applications/Xcode_26.3.app
           mkdir -p Sketch.app shots; echo "$SKETCH" | base64 -D > sketch.swift
           /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string app.tank.sketch' -c 'Add :CFBundleExecutable string Sketch' -c 'Add :CFBundlePackageType string APPL' -c 'Add :UILaunchScreen dict' -c 'Add :LSRequiresIPhoneOS bool true' Sketch.app/Info.plist
-          (xcrun simctl boot '${{ matrix.phone }}'; xcrun simctl bootstatus '${{ matrix.phone }}' >/dev/null) & xcrun --sdk iphonesimulator swiftc -parse-as-library -target arm64-apple-ios17.0-simulator sketch.swift -o Sketch.app/Sketch; wait; codesign -s - Sketch.app; xcrun simctl install booted Sketch.app
-          for t in dark light; do xcrun simctl ui booted appearance $t; (xcrun simctl launch --terminate-running-process --console booted app.tank.sketch > shots/$t.txt 2>&1 &) ; sleep 14; xcrun simctl io booted screenshot shots/$t.png; done; ls -la shots
+          D=$(xcrun simctl list devices available -j | jq -r --arg v "iOS-${IOS/./-}" '.devices | to_entries[] | select(.key | endswith($v)) | .value[] | select(.name | test("^iPhone 1[67] Pro$")) | .udid' | tail -1); echo "$D"
+          (xcrun simctl boot $D; xcrun simctl bootstatus $D | tail -1) & xcrun --sdk iphonesimulator swiftc -parse-as-library -target $(uname -m)-apple-ios17.0-simulator sketch.swift -o Sketch.app/Sketch; wait; codesign -s - Sketch.app; xcrun simctl install $D Sketch.app
+          for t in dark light; do xcrun simctl ui $D appearance $t; (xcrun simctl launch --terminate-running-process --console $D app.tank.sketch > shots/$t.txt 2>&1 &) ; sleep 20; xcrun simctl io $D screenshot shots/$t.png; done; ls -la shots
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "sketch-${{ matrix.on }}", path: shots, retention-days: 3 }
+        with: { name: "sketch-${{ matrix.ios }}", path: shots, retention-days: 3 }
 
   iphone:
     if: inputs.sketch == ''
-    runs-on: macos-26
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,7 +43,7 @@ jobs:
           curl -s -X POST 127.0.0.1:8099/api/login -H 'content-type: application/json' -H 'origin: http://127.0.0.1:8099' -d '{"password":"correct horse"}' | sed 's/.*"token":"\([^"]*\)".*/\1/' > /tmp/t
           curl -s -m 60 -w ' took %{time_total}\n' 127.0.0.1:8099/api/preview -H "authorization: Bearer $(cat /tmp/t)" -H 'content-type: application/json' -d '{"url":"https://example.com/"}'
           cd ios; export TEST_RUNNER_TANK_SERVER=http://127.0.0.1:8099
-          set +e; xcodebuild test -project Tank.xcodeproj -scheme Tank -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?
+          set +e; xcodebuild test -project Tank.xcodeproj -scheme Tank -destination 'platform=iOS Simulator,name=iPhone 17 Pro,OS=26.2' -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?
           grep -E "error:|passed|failed|\*\* TEST|^BUTTONS|^CELLS|^PICKER" /tmp/test.log | cut -c1-3000 | head -40; xcrun simctl list devices booted; xcrun xcresulttool export attachments --path out.xcresult --output-path shots; ls shots | head -50; grep -E '^SERVER' /tmp/test.log
           echo SHUT; cat /tmp/shut.log; curl -s 127.0.0.1:8099/api/reads -H "authorization: Bearer $(cat /tmp/t)" | head -c 3000; echo
           grep -vE '/media/|OPTIONS' /tmp/server.log | cut -c1-260 | tail -120; ls -t ~/Library/Logs/DiagnosticReports | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/*{node,Tank}* 2>/dev/null | head -2); do head -c 6000 "$f"; done
