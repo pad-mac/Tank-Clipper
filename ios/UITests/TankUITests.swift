@@ -89,7 +89,7 @@ final class TankUITests: XCTestCase {
         for n in 0..<3 where !trash.exists { card.press(forDuration: 1.4); shot("61-held-\(n)"); _ = trash.waitForExistence(timeout: 4) }
         XCTAssertTrue(trash.exists, "Holding an entry did not open a menu"); if !trash.exists { labels(app); return }; wait(1); shot("62-menu")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Priority'")).firstMatch.tap(); wait(2); shot("63-priority"); app.buttons["Low"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Priority is Low"].firstMatch.waitForExistence(timeout: 10), "The choice did not arrive"); shot("64-chosen"); wait(1); XCTAssertTrue(card.isHittable, "The entry did not come back after the menu")
+        XCTAssertTrue(app.staticTexts["Priority is Low"].firstMatch.waitForExistence(timeout: 10), "The choice did not arrive"); shot("64-chosen"); wait(1); XCTAssertTrue(card.exists, "The entry did not come back after the menu") /* A low one lies further down. The tap below scrolls to it. */
         /* The finger that held the entry must not have opened it as well. A short tap still does. */
         XCTAssertFalse(app.buttons["More"].firstMatch.exists); card.tap(); XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10)); wait(2); shot("65-entry")
         app.buttons["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(3)
@@ -103,8 +103,9 @@ final class TankUITests: XCTestCase {
         XCTAssertTrue(index.waitForExistence(timeout: 60), "The bar did not appear"); wait(3); shot("70-bar"); for b in [here, index, find, add] { print("BUTTONS", b.label, b.frame, b.isHittable, b.isSelected) }
         app.swipeUp(); wait(1); shot("71-over-pictures"); index.tap(); wait(2); shot("72-index"); XCTAssertTrue(app.staticTexts["Currents"].firstMatch.exists)
         app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(3); shot("73-current"); app.switches["Stream"].firstMatch.tap(); wait(3); shot("74-stream")
-        find.tap(); wait(3); shot("75-search"); here.tap(); wait(2); add.tap(); wait(2); shot("76-add"); XCTAssertFalse(index.isHittable, "The bar lies over the sheet")
-        app.buttons["Close"].firstMatch.tap(); wait(1); XCTAssertTrue(index.isHittable, "The bar did not come back"); shot("77-back")
+        find.tap(); wait(3); shot("75-search"); if app.keyboards.firstMatch.exists { print("BUTTONS keyboard", app.keyboards.firstMatch.frame); app.typeText("\n"); wait(2) } /* The keyboard lies over the bar. */
+        here.tap(); wait(2); XCTAssertTrue(here.isSelected, "Surface did not open"); add.tap(); let close = app.buttons["Close"].firstMatch; XCTAssertTrue(close.waitForExistence(timeout: 10), "Add did not open"); wait(1); shot("76-add"); XCTAssertFalse(index.exists && index.isHittable, "The bar lies over the sheet")
+        close.tap(); wait(2); XCTAssertTrue(index.isHittable, "The bar did not come back"); shot("77-back")
     }
     /// Who read a page last, and how it went.
     private func last(_ path: String) -> String {
