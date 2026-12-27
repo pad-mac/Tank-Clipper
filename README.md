@@ -67,6 +67,6 @@ cd web && npm ci && npm run dev        # talks to the server above
 cd server && npm test
 ```
 
-The iPhone project is made with [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `ios/project.yml`; the interface is the web build copied to `ios/Web`. GitHub Actions builds and tests all of it. A tag `v…` or `[release]` in a commit message makes a release.
+The iPhone project is made with [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `ios/project.yml`; the interface is the web build copied to `ios/Web`. GitHub Actions builds all of it and tests the server; the workflow *Try the iPhone app in a simulator* is started by hand. A tag `v…` or `[release]` in a commit message makes a release.
 
 Fonts: Intern (SIL OFL 1.1), Selectric (SIL OFL), Source Serif 4 (SIL OFL). Their licences are in `web/src/fonts`.

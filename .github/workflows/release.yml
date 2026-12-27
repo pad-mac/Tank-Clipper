@@ -41,13 +41,17 @@ jobs:
         with: { name: "server-${{ matrix.arch }}", path: "tank-server-*.tar.gz", compression-level: 0, retention-days: 3 }
 
   iphone:
-    runs-on: macos-15
+    # An Intel Mac: GitHub is short of the ones with Apple chips, and jobs for those were often never started.
+    runs-on: macos-15-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: |
-          (cd web && npm ci --no-audit --no-fund && npm run build) & (cd server && npm ci --no-audit --no-fund) & brew install xcodegen >/dev/null & wait
+          # From its own release: Homebrew may have nothing ready made for Intel Macs.
+          (cd web && npm ci --no-audit --no-fund && npm run build) & (curl -fsSL --retry 3 -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q /tmp/xcodegen.zip -d /tmp) & wait
+          export PATH="/tmp/xcodegen/bin:$PATH"; xcodegen --version || brew install xcodegen
           cp -R web/dist ios/Web; rm -f ios/Web/sw.js ios/Web/manifest.webmanifest
           cd ios && sed -i '' "s/MARKETING_VERSION: \"0.1.0\"/MARKETING_VERSION: \"${VERSION#v}\"/; s/CURRENT_PROJECT_VERSION: \"1\"/CURRENT_PROJECT_VERSION: \"${{ github.run_number }}\"/" project.yml && xcodegen generate
       - name: Build Tank.ipa
@@ -60,27 +64,6 @@ jobs:
           mkdir -p Payload && cp -R "$A" Payload/ && zip -qry ../Tank.ipa Payload && ls -la ../Tank.ipa
       - uses: actions/upload-artifact@v4
         with: { name: iphone, path: Tank.ipa, compression-level: 0, retention-days: 3 }
-      - name: Try it in a simulator
-        timeout-minutes: 25
-        run: |
-          (nohup node .github/scripts/shut.mjs > /tmp/shut.log 2>&1 &) ; (cd server && TANK_DATA=/tmp/tank PORT=8099 TANK_LOG=info TANK_ALLOW_LOCAL=1 nohup sh -c 'node src/main.ts; echo "ENDED $?"' > /tmp/server.log 2>&1 &) ; sleep 3; node .github/scripts/seed.mjs http://127.0.0.1:8099
-          curl -s -X POST 127.0.0.1:8099/api/login -H 'content-type: application/json' -H 'origin: http://127.0.0.1:8099' -d '{"password":"correct horse"}' | sed 's/.*"token":"\([^"]*\)".*/\1/' > /tmp/t
-          curl -s -m 60 -w ' took %{time_total}\n' 127.0.0.1:8099/api/preview -H "authorization: Bearer $(cat /tmp/t)" -H 'content-type: application/json' -d '{"url":"https://example.com/"}'
-          cd ios; export TEST_RUNNER_TANK_SERVER=http://127.0.0.1:8099
-          set +e; xcodebuild test -project Tank.xcodeproj -scheme Tank -destination 'platform=iOS Simulator,name=iPhone 16 Pro' -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?
-          grep -E "error:|passed|failed|\*\* TEST|^BUTTONS|^CELLS|^PICKER" /tmp/test.log | cut -c1-3000 | head -40; xcrun simctl list devices booted; xcrun xcresulttool export attachments --path out.xcresult --output-path shots; ls shots | head -50; grep -E '^SERVER' /tmp/test.log
-          echo SHUT; cat /tmp/shut.log; curl -s 127.0.0.1:8099/api/reads -H "authorization: Bearer $(cat /tmp/t)" | head -c 3000; echo
-          grep -vE '/media/|OPTIONS' /tmp/server.log | cut -c1-260 | tail -120; ls -t ~/Library/Logs/DiagnosticReports | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/*{node,Tank}* 2>/dev/null | head -2); do head -c 6000 "$f"; done
-          xcrun simctl spawn booted log show --last 6m --style compact --predicate 'process CONTAINS "TankShare" AND (messageType == error OR messageType == fault)' 2>/dev/null | tail -30 | cut -c1-300
-          exit $R
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: shots
-          path: |
-            ios/shots
-            /tmp/test.log
-          retention-days: 7
 
   release:
     needs: [check, server, iphone]
