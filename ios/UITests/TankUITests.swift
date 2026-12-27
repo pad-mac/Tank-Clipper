@@ -25,7 +25,7 @@ final class TankUITests: XCTestCase {
     private func address(_ text: String, _ host: XCUIElement, _ app: XCUIApplication) {
         for n in 0..<3 {
             if n > 0 { shot("wrong-field-\(n)"); app.terminate(); app.launch(); XCTAssertTrue(host.waitForExistence(timeout: 60)) }
-            type(text, into: host, of: app); if (host.value as? String) == text { return }
+            type(text, into: host, of: app); for _ in 0..<15 { if (host.value as? String) == text { return }; wait(1) } /* Letters arrive late on a slow Mac. */
         }
         XCTFail("The address could not be typed")
     }
