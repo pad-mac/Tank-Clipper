@@ -17,11 +17,11 @@ final class MainHost: Host, UITabBarDelegate {
             let add = UIButton(configuration: c, primaryAction: UIAction { [weak self] _ in self?.touched("add") }); add.tintColor = .label; add.accessibilityLabel = "Add"; parts.append(add)
             for p in parts { p.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(p) }
             NSLayoutConstraint.activate([places.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: -1), places.bottomAnchor.constraint(equalTo: view.bottomAnchor), places.widthAnchor.constraint(equalToConstant: 250),
-                add.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20), add.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -21), add.widthAnchor.constraint(equalToConstant: 62), add.heightAnchor.constraint(equalToConstant: 62)])
+                add.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20), add.topAnchor.constraint(equalTo: places.topAnchor), add.widthAnchor.constraint(equalToConstant: 62), add.heightAnchor.constraint(equalToConstant: 62)])
         } else {
             places.items?.append(item(3, "plus", "Add")); for i in places.items ?? [] { i.imageInsets = UIEdgeInsets(top: 5, left: 0, bottom: -5, right: 0) }
             places.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(places)
-            NSLayoutConstraint.activate([places.leadingAnchor.constraint(equalTo: view.leadingAnchor), places.trailingAnchor.constraint(equalTo: view.trailingAnchor), places.bottomAnchor.constraint(equalTo: view.bottomAnchor)])
+            NSLayoutConstraint.activate([places.leadingAnchor.constraint(equalTo: view.leadingAnchor), places.trailingAnchor.constraint(equalTo: view.trailingAnchor), places.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)])
         }
         for p in parts { p.alpha = 0; p.isHidden = true }
     }
