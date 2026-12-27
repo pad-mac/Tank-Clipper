@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { buzz, pic, read, type Card } from '../api.ts';
 import { count, go, n, oops, touch, useOffline, useStamp, useWide } from '../state.ts';
 import { Empty, Ic, Img, Masonry, Se, Tiles, useWidth } from '../ui.tsx';
+import { News } from '../news.tsx';
 import { seek } from './lists.tsx';
 import { add, edit } from './picker.tsx';
 
@@ -50,6 +51,7 @@ export function Surface({ away, on, picked, first }: { away: boolean; on?: (i: C
           <div class="col" style="gap:48px"><div class="col" style="gap:10px">
             {wide && <form style="padding-bottom:14px" onSubmit={(e) => { e.preventDefault(); const i = (e.currentTarget as HTMLFormElement).elements[0] as HTMLInputElement, v = i.value.trim(); if (!v) return; i.value = ''; if (/^https?:\/\//i.test(v)) add({ url: v }); else find(v); }}><label class="field" style="background:var(--panel);border:1px solid var(--line);padding:0 18px"><Ic n="search" s={20} /><span class="hide">Search or paste a link</span><input type="text" placeholder="Search, or paste a link to save it" style="height:46px;font-size:15px" autocomplete="off" onPaste={(e) => { const t = e.clipboardData?.getData('text').trim() ?? ''; if (/^https?:\/\/\S+$/i.test(t)) { e.preventDefault(); add({ url: t }); } }} /></label></form>}
             <div class={wide ? 'row' : 'col'} style={wide ? 'gap:12px;align-items:baseline' : 'gap:10px'}><Se s={38} l={1.03} as="h1">Surface</Se><span class="k2 num">{top ? [top.fresh ? `${n(top.fresh)} new today` : 'Nothing new today', top.placeless && `${n(top.placeless)} without a place`, off && 'offline'].filter(Boolean).join(', ') : err || ' '}</span></div>
+            {!off && <News />}
             {r && <a class="card row" href={`#/i/${r.id}`} style="gap:14px;margin-top:6px">{r.media[0] && <Img src={pic(r.media[0].id, 's')} alt="" style="width:60px;height:60px;flex:none;object-fit:cover;border-radius:10px" />}<span class="col" style="gap:3px;min-width:0"><span class="row" style="gap:5px;font-size:12px;font-weight:500"><Ic n="up" s={14} w={2} />Risen from {r.from} down</span><span style="line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere">{(r.kind === 'person' || r.kind === 'book' ? r.title : r.text || r.title) || 'A picture without a name'}</span><span class="tiny" style="padding-top:0">{r.reason}</span></span></a>}
             {top && width > 0 && <div style="padding-top:4px"><Masonry items={top.items} cols={cols} width={width - (wide ? 56 : 40)} on={on} picked={picked} act={(i) => i.category ? undefined : <button type="button" class="ghost" onClick={() => edit(i.id)}>Choose a place</button>} /></div>}
             {top && !top.items.length && <Empty a={d?.total ? 'All is calm up here' : 'Nothing saved yet'} b={d?.total ? 'What you saved has sunk. Scroll down to find it.' : 'Tap the plus and paste a link, add pictures or write something down.'} />}

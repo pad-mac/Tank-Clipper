@@ -80,6 +80,7 @@ h1, h2, h3, p { margin: 0; font-weight: 400; }
 /* cards */
 .card { display: block; width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); text-align: left; }
 .card.row { display: flex; }
+.card.news { padding: 14px 16px 16px; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; } .news b { font-weight: 500; line-height: 20px; } .news p { margin: 0; color: var(--ink2); font-size: 14px; line-height: 1.45; } .news code { font: 500 13px/1 ui-monospace, Menlo, monospace; color: var(--ink); white-space: nowrap; } .news .ghost { align-self: flex-start; margin-top: 8px; } .news .shut { flex: none; width: 44px; height: 44px; margin: -12px -14px -12px 0; display: flex; align-items: center; justify-content: center; color: var(--ink3); }
 .card .se { --s: 19; --l: 1.18; } .card .say { padding-top: 6px; color: var(--ink2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 9; -webkit-box-orient: vertical; overflow: hidden; } .card .tiny { padding-top: 10px; }
 .card .se + .tiny { padding-top: 6px; font-size: 13px; }
 .bub { width: 100%; border-radius: 14px; overflow: hidden; } .bub.full { border: 1px solid var(--line); background: var(--panel); } .bub .card { border: 0; border-radius: 0; background: none; }

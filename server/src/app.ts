@@ -52,7 +52,7 @@ export async function build() {
   app.delete('/api/devices/:id', async (q) => { const u = me(q); run('DELETE FROM sessions WHERE token = ? AND user = ?', p(q), u); run('DELETE FROM passkeys WHERE id = ? AND user = ?', p(q), u); return {}; });
 
   const prefs = (u: string) => ({ tone: 'dark', font: 'selectric', size: 100, fontName: '', ...Object.fromEntries(all("SELECT key, value FROM settings WHERE user = ? AND key NOT LIKE 'secret.%'", u).map((s) => [s.key, json(s.value, null)])) });
-  app.get('/api/home', async (q) => { const u = me(q); return { categories: it.categories(u), currents: it.currents(u), prefs: prefs(u), total: get<{ c: number }>('SELECT count(*) c FROM items WHERE user = ? AND deleted IS NULL', u)!.c, trash: get<{ c: number }>('SELECT count(*) c FROM items WHERE user = ? AND deleted IS NOT NULL', u)!.c, version: VERSION }; });
+  app.get('/api/home', async (q) => { const u = me(q); return { categories: it.categories(u), currents: it.currents(u), prefs: prefs(u), total: get<{ c: number }>('SELECT count(*) c FROM items WHERE user = ? AND deleted IS NULL', u)!.c, trash: get<{ c: number }>('SELECT count(*) c FROM items WHERE user = ? AND deleted IS NOT NULL', u)!.c, older: it.older(u), version: VERSION }; });
   app.patch('/api/prefs', async (q) => { const u = me(q); for (const [k, v] of Object.entries(body(q))) if (PREFS[k]?.(v)) run('INSERT OR REPLACE INTO settings (user, key, value) VALUES (?,?,?)', u, k, JSON.stringify(v)); return prefs(u); });
   app.post('/api/font', async (q) => { const u = me(q), f = await q.file({ limits: { fileSize: 20_000_000 } }); if (!f) throw new Bad('Choose a font file'); await keepFont(u, await f.toBuffer()); const name = f.filename.replace(/\.[^.]+$/, '').slice(0, 100); for (const [k, v] of [['fontName', name], ['font', 'own']]) run('INSERT OR REPLACE INTO settings (user, key, value) VALUES (?,?,?)', u, k, JSON.stringify(v)); return prefs(u); });
   app.get('/api/font', async (q, r) => { const f = ownFont(me(q)); if (!f) throw new Bad('No font added', 404); return r.type('font/ttf').header('cache-control', 'private, no-cache').send(f); });
@@ -80,13 +80,13 @@ export async function build() {
   app.get('/api/items/:id/near', async (q) => ({ items: it.near(me(q), p(q)) }));
   app.patch('/api/items/:id', async (q) => { const u = me(q); it.update(u, p(q), body(q)); return it.detail(u, p(q)); });
   app.post('/api/items/:id/split', async (q) => ({ books: it.split(me(q), p(q)) }));
-  app.post('/api/items/:id/reread', async (q) => { const u = me(q), g = given(body(q).page), r = await it.reread(u, p(q), g); if (g && !r.read) it.tried(u, p(q), 'help'); return { ...r, item: it.detail(u, p(q)) }; });
+  app.post('/api/items/:id/reread', async (q) => { const u = me(q), g = given(body(q).page), r = await it.reread(u, p(q), g, !!g && body(q).quiet === true); if (g && !r.read) it.tried(u, p(q), 'help'); return { ...r, item: it.detail(u, p(q)) }; });
   /* Your own devices may be let in where this server is not. They ask what is missing and bring it here. */
   app.get('/api/wanted', async (q) => it.wanted(me(q)));
   app.post('/api/wanted/:id/missed', async (q) => { it.tried(me(q), p(q), body(q).k === 'seek' ? 'seek' : 'help'); return {}; });
   app.post('/api/media/:id', async (q) => { const u = me(q), m = mediaRow(u, p(q)); if (!m) throw new Bad('Not found', 404); if (m.hash) return {}; const f = await q.file({ limits: { fileSize: 60_000_000 } }); if (!f) throw new Bad('Choose a file'); try { setMedia(m.id, await intake(f.file, m.kind, f.mimetype)); } catch { it.tried(u, m.item, 'seek'); throw new Bad('That is not a picture Tank can keep'); } it.index(m.item); it.readLater(u, m.item); return {}; });
-  app.get('/api/reads', async (q) => ({ reads: it.reads(me(q)), left: it.left(me(q)) }));
-  app.post('/api/again', async (q) => ({ count: it.again(me(q)) }));
+  app.get('/api/reads', async (q) => ({ reads: it.reads(me(q)), left: it.left(me(q)), waiting: it.wanted(me(q)).waiting }));
+  app.post('/api/again', async (q) => { const u = me(q); if (body(q).no) { it.leave(u); return { count: 0 }; } return { count: it.again(u) }; });
   app.post('/api/items/:id/drop', async (q) => { const u = me(q), b = body(q), undo = it.drop(u, p(q), Array.isArray(b.media) ? b.media.map(String) : []); return { undo, item: it.detail(u, p(q)) }; });
   app.post('/api/items/:id/undrop', async (q) => { const u = me(q); it.putBack(u, p(q), String(body(q).undo ?? '')); return it.detail(u, p(q)); });
   app.get('/api/items/:id/clip/:media', async (q) => it.clip(me(q), p(q), (q.params as any).media, qs(q).fresh === '1'));

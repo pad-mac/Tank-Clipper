@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { DAY, LIFE, TRASH_DAYS } from './config.ts';
+import { DAY, LIFE, READER, TRASH_DAYS } from './config.ts';
 import { all, get, id, json, run, tx, type CategoryType, type Rules } from './db.ts';
 import { addJob } from './jobs.ts';
 import { addMedia, download, setMedia, sweep, type intake, type Media } from './media.ts';
@@ -216,17 +216,21 @@ export const lacking = (i: Item) => !!json<any>(i.data, {}).blocked || (i.kind !
 export async function reread(user: string, item: string, given?: Given, gentle = false): Promise<{ read: boolean; why?: string }> {
   const at = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!at) throw new Bad('Not found', 404);
   if (!at.url || !at.dedupe) throw new Bad('There is no page behind this'); if (at.state === 'fetching') throw new Bad('Tank is still fetching this page');
-  let d: Draft; try { d = await draft(user, at.url, given); } catch (e: any) { return { read: false, why: /answered|X does not/.test(e?.message) ? e.message : `${site(at.url)} could not be reached` }; } drafts.delete(d.id);
-  return mend(user, item, d, undefined, gentle);
+  if (given && lacking(at)) gentle = false;
+  /* Turned away while looking again: the iPhone app gets a fresh try at it. */
+  const phone = () => { if (gentle && !given) run("UPDATE items SET data = json_set(json_remove(data, '$.help'), '$.more', json('true')) WHERE id = ? AND kind <> 'post'", item); };
+  let d: Draft; try { d = await draft(user, at.url, given); } catch (e: any) { if (!/answered/.test(e?.message)) phone(); return { read: false, why: /answered|X does not/.test(e?.message) ? e.message : `${site(at.url)} could not be reached` }; } drafts.delete(d.id);
+  const r = mend(user, item, d, undefined, gentle); if (!r.read) phone(); return r;
 }
 /** Fills an entry with what was found just now. Gently: nobody is watching, so only what makes it richer is taken. */
 function mend(user: string, item: string, d: Draft, picked?: number[], gentle = false): { read: boolean; why?: string } {
   const find = () => { const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) throw new Bad('Not found', 404); return i; };
   return tx(() => {
-    const i = find(), was = json<any>(i.data, {}), mine = new Set(i.mine.split(',')), post = d.kind === 'post', check = isCheck(i.title, i.body, false), poor = !i.title || check || !!was.blocked || i.title === i.source || /^\w+=\S*$/.test(i.title); delete was.help;
+    const i = find(), was = json<any>(i.data, {}), mine = new Set(i.mine.split(',')), post = d.kind === 'post', check = isCheck(i.title, i.body, false), poor = !i.title || check || !!was.blocked || i.title === i.source || /^\w+=\S*$/.test(i.title);
     /* What the page itself says was not typed by anyone. */
     const said = d.told?.some((t) => t.replace(/\s+/g, ' ').startsWith(i.body.replace(/\s+/g, ' ').replace(/(…|\.\.\.)$/, '').trim())), own = (k: 'title' | 'body') => mine.has(k) || (mine.has('?') && !!i[k] && !poor && !(k === 'body' && said)), named = ['book', 'person'].includes(i.kind) && !poor;
     if (d.data.blocked) { if (gentle) return { read: false }; if (check && !mine.has('title')) run("UPDATE items SET title = ?, body = '', data = ?, updated = ? WHERE id = ?", d.title, JSON.stringify({ ...was, blocked: true, why: d.data.why }), Date.now(), item); else if (was.blocked) run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...was, why: d.data.why }), item); index(item); return { read: false, why: why(d.data.why, site(i.url!)) }; }
+    delete was.help; delete was.more;
     const old = all<Media>("SELECT * FROM media WHERE item = ? AND part <> 'card'", item), had = new Set(old.map((m) => m.origin)), keep = own('title') || named || (gentle && !poor && !i.title.toLowerCase().startsWith(d.title.toLowerCase())), title = keep ? i.title : d.title || i.title, body = !post && (own('body') || (gentle && d.body.length < i.body.length)) ? i.body : d.body || i.body;
     run("UPDATE items SET kind = ?, title = ?, body = ?, author = ?, state = 'ready', updated = ? WHERE id = ?", ['book', 'person'].includes(i.kind) ? i.kind : d.kind, title, body, named ? i.author || d.author : d.author || i.author, Date.now(), item);
     const cat = categoryOf(user, i.category);
@@ -249,15 +253,23 @@ function mend(user: string, item: string, d: Draft, picked?: number[], gentle = 
 /** What this server could not fetch itself, for a device of yours that may get further. Each is tried three times at most, a day apart. */
 export function wanted(user: string) {
   const day = Date.now() - 20 * 3_600_000, open = (h: any) => !h || (h[0] < 3 && h[1] < day);
-  const pages = all<Item>("SELECT * FROM items WHERE user = ? AND deleted IS NULL AND url IS NOT NULL AND dedupe IS NOT NULL AND kind <> 'post' AND state = 'ready' AND json_extract(data, '$.blocked') ORDER BY saved DESC LIMIT 200", user).filter((i) => open(json<any>(i.data, {}).help)).slice(0, 12).map((i) => ({ id: i.id, url: i.url! }));
+  const per = new Map<string, number>(), few = (s: string) => { const c = (per.get(s) ?? 0) + 1; per.set(s, c); return c <= 4; };
+  const shut = all<Item>("SELECT * FROM items WHERE user = ? AND deleted IS NULL AND url IS NOT NULL AND dedupe IS NOT NULL AND kind <> 'post' AND state = 'ready' AND (json_extract(data, '$.blocked') OR json_extract(data, '$.more')) ORDER BY saved DESC LIMIT 1000", user).filter((i) => open(json<any>(i.data, {}).help)), pages = shut.filter((i) => few(i.source)).slice(0, 12).map((i) => ({ id: i.id, url: i.url! }));
   const pics = all<Media & { data: string }>("SELECT m.*, i.data FROM media m JOIN items i ON i.id = m.item WHERE i.user = ? AND i.deleted IS NULL AND m.kind = 'image' AND m.hash IS NULL AND m.origin LIKE 'http%' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.item = i.id AND j.kind IN ('media', 'cover', 'fetch') AND j.tries < 2) ORDER BY i.saved DESC LIMIT 200", user).filter((m) => open(json<any>(m.data, {}).seek)).slice(0, 12).map((m) => ({ id: m.id, item: m.item, url: m.origin! }));
-  return { pages, pics };
+  return { pages, pics, waiting: shut.length };
 }
 /** Notes that a device tried, whatever came of it. */
 export function tried(user: string, item: string, k: 'help' | 'seek') { const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) return; const d = json<any>(i.data, {}); run('UPDATE items SET data = ? WHERE id = ?', JSON.stringify({ ...d, [k]: [(d[k]?.[0] ?? 0) + 1, Date.now()] }), item); }
+const OLDER = "FROM items i WHERE user = ? AND deleted IS NULL AND url IS NOT NULL AND dedupe IS NOT NULL AND state = 'ready' AND kind IN ('link', 'post')", learned = (user: string) => run("INSERT OR REPLACE INTO settings (user, key, value) VALUES (?, 'reader', ?)", user, String(READER));
+/** How many links were read before Tank learned to read more. Nothing once you have answered. */
+export function older(user: string) {
+  if (Number(get<{ value: string }>("SELECT value FROM settings WHERE user = ? AND key = 'reader'", user)?.value ?? 0) >= READER) return 0;
+  const n = get<{ c: number }>(`SELECT count(*) c ${OLDER}`, user)!.c; if (!n) learned(user); return n;
+}
+export const leave = (user: string) => { learned(user); };
 /** Looks at everything saved from the web once more, slowly and in the background, for what Tank did not know how to read then. */
 export function again(user: string) {
-  const rows = all<{ id: string; source: string }>("SELECT id, source FROM items i WHERE user = ? AND deleted IS NULL AND url IS NOT NULL AND dedupe IS NOT NULL AND state = 'ready' AND kind IN ('link', 'post') AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.item = i.id AND j.kind = 'again') ORDER BY saved DESC", user); let at = 0; const site = new Map<string, number>();
+  const rows = all<{ id: string; source: string }>(`SELECT id, source ${OLDER} AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.item = i.id AND j.kind = 'again') ORDER BY saved DESC`, user); learned(user); let at = 0; const site = new Map<string, number>();
   /* One every second and a half, and never the same site twice within ten seconds. X answers through a service made for it. */
   tx(() => { for (const r of rows) { at += 1500; const t = Math.max(at, (site.get(r.source) ?? -1e9) + (r.source === 'x.com' ? 2500 : 10_000)); site.set(r.source, t); addJob(user, 'again', r.id, {}, t); } }); return rows.length;
 }

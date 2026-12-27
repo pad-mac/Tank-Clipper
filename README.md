@@ -46,6 +46,7 @@ For a regular copy, add a line like this to root's crontab and fetch the file fr
 
 ## Good to know
 
+- The iPhone app and the server are updated separately, and new things only work once both have the same version. The app says so on Surface when one of them is behind.
 - Posts from X are read through [FxEmbed](https://github.com/FxEmbed/FxEmbed), books through Open Library, people through Wikipedia. Those services see which link or name was looked up.
 - X shows a thread's replies only in part from outside. Tank keeps the 20 most liked comments and the author's own replies it can see, with their pictures.
 - Tank reads pages under its own name and does not pretend to be a browser. Where a site offers an official address for other programs (YouTube, Vimeo, SoundCloud, Spotify, TikTok, Reddit, Flickr, Pinterest, Behance, The New York Times, The Met), it uses that too.

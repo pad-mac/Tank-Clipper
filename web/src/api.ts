@@ -6,7 +6,7 @@ export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed'; split?: bo
 export type Category = { id: string; name: string; type: string; fields: Field[]; rules: Rules; count: number; cover: string | null; latest: string };
 export type Current = { id: string; name: string; offline: boolean; count: number; first: number; last: number; acts: number[] };
 export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; size: number; fontName: string };
-export type Home = { categories: Category[]; currents: Current[]; prefs: Prefs; total: number; trash: number; version: string };
+export type Home = { categories: Category[]; currents: Current[]; prefs: Prefs; total: number; trash: number; older?: number; version: string };
 export type XQuote = { name: string; handle: string; text: string; url: string; media?: string[] };
 export type XCard = { url: string; title: string; domain: string; video?: boolean; media?: string; read?: boolean };
 export type XPost = { id: string; text: string; at: number; likes: number; media?: string[]; video?: boolean; quote?: XQuote; card?: XCard };
@@ -28,6 +28,12 @@ export async function connect() { if (!native) return; const c = await ask<{ ser
 export async function remember(s: string, t: string) { server = s; token = t; if (native) await ask('remember', { server: s, token: t }); }
 
 export class Failed extends Error { status: number; constructor(m: string, status = 0) { super(m); this.status = status; } }
+declare const __APP__: string;
+/** The version of this app, which can differ from the server's. Empty in a browser, where both are the same. */
+export const APP = bridge ? __APP__ : '';
+const num = (v: string) => { const m = v.match(/^v?(\d+)\.(\d+)\.(\d+)$/); return m ? Number(m[1]) * 1e10 + Number(m[2]) * 1e5 + Number(m[3]) : 0; };
+/** Which side still has to be updated. */
+export const behind = (theirs: string): '' | 'server' | 'app' => { const a = num(APP), b = num(theirs); return !a || !b || a === b ? '' : a > b ? 'server' : 'app'; };
 const open = () => new Promise<IDBDatabase>((r, x) => { const q = indexedDB.open('tank', 1); q.onupgradeneeded = () => q.result.createObjectStore('get'); q.onsuccess = () => r(q.result); q.onerror = () => x(q.error); });
 let base: Promise<IDBDatabase> | undefined;
 const store = async <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T> | void) => { const d = await (base ??= open()), t = d.transaction('get', mode), q = f(t.objectStore('get')); return new Promise<T | undefined>((r, x) => { t.oncomplete = () => r(q ? q.result : undefined); t.onerror = () => x(t.error); }); };
@@ -71,14 +77,17 @@ export async function again(id: string, url: string | null) {
 let helping = false;
 /** Brings the server what it could not get itself. Runs quietly while the app is open, a few at a time. */
 export async function help(changed: () => void) {
-  if (!native || helping) return; helping = true; let n = 0; const rest = () => new Promise((r) => setTimeout(r, 1500));
+  if (!native || helping) return; helping = true; let n = 0, last = ''; const rest = (ms = 1500) => new Promise((r) => setTimeout(r, ms));
   try {
-    const w = await api<{ pages: { id: string; url: string }[]; pics: { id: string; item: string; url: string }[] }>('GET', '/api/wanted');
-    for (const p of w.pages) { const page = await phone(p.url); if (page) { if ((await api<{ read: boolean }>('POST', `/api/items/${p.id}/reread`, { page })).read) n++; } else await api('POST', `/api/wanted/${p.id}/missed`, { k: 'help' }); await rest(); }
-    for (const p of w.pics) {
-      const r = await ask<{ data: string; type: string }>('fetch', { url: p.url, picture: true }).catch(() => null);
-      if (r) { const f = new FormData(); f.append('file', new File([Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))], 'picture', { type: r.type })); await api('POST', `/api/media/${p.id}`, f).then(() => n++, () => {}); } else await api('POST', `/api/wanted/${p.item}/missed`, { k: 'seek' });
-      await rest();
+    for (let round = 0; round < 10; round++) {
+      const w = await api<{ pages: { id: string; url: string }[]; pics: { id: string; item: string; url: string }[] }>('GET', '/api/wanted');
+      for (const p of w.pages) { const host = new URL(p.url).host; if (host === last) await rest(4500); last = host; const page = await phone(p.url); if (page) { if ((await api<{ read: boolean }>('POST', `/api/items/${p.id}/reread`, { page, quiet: true })).read) n++; } else await api('POST', `/api/wanted/${p.id}/missed`, { k: 'help' }); await rest(); }
+      for (const p of w.pics) {
+        const r = await ask<{ data: string; type: string }>('fetch', { url: p.url, picture: true }).catch(() => null);
+        if (r) { const f = new FormData(); f.append('file', new File([Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))], 'picture', { type: r.type })); await api('POST', `/api/media/${p.id}`, f).then(() => n++, () => {}); } else await api('POST', `/api/wanted/${p.item}/missed`, { k: 'seek' });
+        await rest();
+      }
+      if (n) { n = 0; changed(); } if (!w.pages.length || document.hidden) break;
     }
   } catch { /* next time */ } finally { helping = false; if (n) changed(); }
 }

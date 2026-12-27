@@ -8,7 +8,7 @@ import sharp from 'sharp';
 
 /* What a page, a recipe or a post holds besides its title: lists, link cards, quoted pictures, videos, icons. */
 const pic = (c: string, w = 60, h = 80) => sharp({ create: { width: w, height: h, channels: 3, background: c } }).jpeg().toBuffer();
-let origin = '', closed = false; const T0 = Math.floor(Date.now() / 1000) - 86400;
+let origin = '', closed = false, shut = false; const T0 = Math.floor(Date.now() / 1000) - 86400;
 const ld = (o: unknown) => `<script type="application/ld+json">${JSON.stringify(o)}</script>`;
 const album = { '@type': 'MusicAlbum', name: 'Quiet Loss', byArtist: { name: 'mira' }, datePublished: '25 Dec 2026 00:00:00 GMT', keywords: ['Folk', 'London'], description: 'Quiet Loss, a debut <3\r\n\r\nproduced by Klein &amp; friends, recorded in one room over two winters', track: { '@type': 'ItemList', itemListElement: [{ item: { name: 'one', duration: 'P00H04M05S' } }, { item: { name: 'two', duration: 'PT1H1M1S' } }] } };
 const dish = { '@context': 'https://schema.org', '@graph': [{ '@type': 'Article', headline: 'A long story about soup', author: { name: 'Bo' } }, { '@type': ['Recipe', 'NewsArticle'], name: 'Lentil soup', author: [{ name: 'Bo Example' }], recipeYield: ['4', '4 bowls'], totalTime: 'PT1H30M', recipeIngredient: ['1 cup lentils ((red))', '- 2 onions'], recipeInstructions: [{ '@type': 'HowToSection', name: 'Base', itemListElement: [{ '@type': 'HowToStep', text: 'Chop the onions.' }, { '@type': 'HowToStep', text: '<b>Fry</b> them &amp; wait.' }] }, { '@type': 'HowToStep', text: '3. Add lentils.' }] }] };
@@ -21,6 +21,8 @@ const fake = createServer(async (q, r) => {
   if (u.pathname === '/fx/thread/11') return json({ thread: [say('11', 'Look at this', { media: [video('a')], quote: say('5', 'the quoted one', { by: 'Bea', media: [photo('quoted')] }) }), say('12', `${origin}/album?x=1`, { ext: true })] });
   if (u.pathname === '/fx/conversation/11') return json({ replies: [say('21', `@ada see ${origin}/dish and ${origin}/album`, { by: 'cyd', likes: 9, to: '11' }), say('22', '@ada same', { by: 'dee', likes: 5, to: '11', quote: say('6', 'older', { by: 'Eve', media: [photo('deep')] }) }), say('23', '@ada moving', { by: 'fay', likes: 3, to: '11', media: [video('c')] }), say('24', '@ada https://x.com/ada/status/11', { by: 'gus', likes: 2, to: '11' })] });
   if (u.pathname === '/album') return closed ? html('<title>Quiet Loss</title><meta property="og:title" content="Quiet Loss, by mira"><meta property="og:description" content="2 track album"><meta property="og:image" content="/pic/cover.jpg">') : html(`<title>Quiet Loss | mira</title><meta property="og:title" content="Quiet Loss, by mira"><meta property="og:description" content="2 track album"><meta property="og:image" content="/pic/cover.jpg"><meta name="description" content="Quiet Loss by mira, 1. one 2. two and so on">${ld(album)}`);
+  if (u.pathname === '/door' && shut) { r.writeHead(403, { 'content-type': 'text/html' }); return r.end('<title>Client Challenge</title>'); }
+  if (u.pathname === '/door') return html('<title>Door</title><meta property="og:title" content="Quiet Loss, by mira"><meta property="og:description" content="2 track album"><meta property="og:image" content="/pic/cover.jpg">');
   if (u.pathname === '/dish') return html(`<title>Lentil soup | Bo cooks</title><meta property="og:site_name" content="Bo cooks"><meta property="og:title" content="Lentil soup | Bo cooks"><meta property="og:description" content="A warm soup for cold days"><meta property="og:image" content="/pic/soup.jpg">${ld(dish)}`);
   if (u.pathname === '/old-dish') return html('<title>Pancakes</title></head><body><h1>Pancakes</h1><time itemprop="totalTime" datetime="PT20M">20 minutes</time><ul><li itemprop="recipeIngredient">2 eggs</li><li itemprop="recipeIngredient">flour</li></ul><div itemprop="recipeInstructions"><ol><li>Mix.</li><li>Fry.</li></ol></div>');
   if (u.pathname.startsWith('/EmbeddedPlayer/')) return html(`<title></title></head><body><script data-player-data="{&quot;linkback&quot;:&quot;${origin}/album&quot;}"></script>`);
@@ -56,6 +58,22 @@ test('an older entry gets richer in the background, and what you typed stays', a
   const a2 = (await call('GET', `/api/items/${a.id}`)).json; assert.match(a2.body, /produced by Klein/); assert.equal(a2.title, 'Quiet Loss'); assert.equal(a2.data.lists[0].rows.length, 2); assert.equal(a2.pics, 1);
   assert.equal((await call('GET', `/api/items/${e.id}`)).json.title, 'Quiet Loss');
   const b2 = (await call('GET', `/api/items/${b.id}`)).json; assert.equal(b2.title, 'Soup for Sunday'); assert.equal(b2.body, 'my words'); assert.equal(b2.data.lists.length, 2); assert.equal((await call('GET', '/api/reads')).json.left, 0);
+});
+test('looking again where the server is turned away is left to the iPhone', async () => {
+  const u = `${origin}/door`, a = await save(u), wanted = async () => (await call('GET', '/api/wanted')).json, mine = async () => (await call('GET', `/api/items/${a.id}`)).json; assert.equal(a.body, '2 track album'); assert.ok(!(await wanted()).pages.some((p: any) => p.id === a.id));
+  D.run("DELETE FROM settings WHERE key = 'reader'"); assert.ok((await call('GET', '/api/home')).json.older >= 1); shut = true; await call('POST', '/api/again'); assert.equal((await call('GET', '/api/home')).json.older, 0); D.run('UPDATE jobs SET due = 0'); await idle();
+  /* Nothing is lost, and the phone is asked. */
+  let i = await mine(); assert.deepEqual([i.title, i.body, i.data.blocked, i.data.more], ['Quiet Loss, by mira', '2 track album', undefined, true]); assert.ok((await wanted()).pages.some((p: any) => p.id === a.id)); assert.equal((await call('GET', '/api/reads')).json.waiting, (await wanted()).waiting);
+  /* Turned away as well: noted three times, a day apart, then left alone. */
+  for (let k = 1; k <= 3; k++) { assert.ok((await wanted()).pages.some((p: any) => p.id === a.id)); assert.equal((await call('POST', `/api/items/${a.id}/reread`, { page: { url: u, html: '<title>Client Challenge</title>', how: 'phone', status: 403 }, quiet: true })).json.read, false); i = await mine(); assert.equal(i.data.help[0], k); assert.equal(i.body, '2 track album'); assert.ok(!(await wanted()).pages.some((p: any) => p.id === a.id)); D.run("UPDATE items SET data = json_set(data, '$.help', json_array(?, 0)) WHERE id = ?", k, a.id); }
+  assert.ok(!(await wanted()).pages.some((p: any) => p.id === a.id));
+  /* Asking once more gives the phone a fresh try, and this time it gets in. */
+  await call('POST', '/api/again'); D.run('UPDATE jobs SET due = 0'); await idle(); assert.ok((await wanted()).pages.some((p: any) => p.id === a.id)); await call('PATCH', `/api/items/${a.id}`, { title: 'My name for it' });
+  const r = (await call('POST', `/api/items/${a.id}/reread`, { page: { url: u, html: `<html><head><title>x</title><meta property="og:title" content="Quiet Loss, by mira">${ld(album)}</head></html>`, how: 'phone', status: 200 }, quiet: true })).json; assert.equal(r.read, true);
+  i = await mine(); assert.equal(i.title, 'My name for it'); assert.match(i.body, /produced by Klein/); assert.equal(i.data.lists[0].rows.length, 2); assert.equal(i.data.more, undefined); assert.equal(i.data.help, undefined); assert.equal(i.pics, 1); assert.ok(!(await wanted()).pages.some((p: any) => p.id === a.id)); shut = false;
+});
+test('a new Tank has no older links to speak of', async () => {
+  D.run("DELETE FROM settings WHERE key = 'reader'"); assert.ok((await call('GET', '/api/home')).json.older > 0); await call('POST', '/api/again', { no: true }); assert.equal((await call('GET', '/api/home')).json.older, 0); assert.equal((await call('GET', '/api/reads')).json.left, 0);
 });
 let x: any;
 test('a thread keeps quoted pictures, link cards and where its videos play', async () => {

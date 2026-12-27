@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 
 const here = import.meta.dirname;
 export const VERSION = process.env.TANK_VERSION || 'dev';
+/** Goes up when Tank learns to read more from pages, so that people are told their older links can be looked at again. */
+export const READER = 2;
 export const DATA = resolve(process.env.TANK_DATA || join(here, '../../data'));
 export const WEB = resolve(process.env.TANK_WEB || join(here, '../../web/dist'));
 export const PORT = Number(process.env.PORT || 8080);
