@@ -1,7 +1,7 @@
 import { all, get, json, run, tx } from './db.ts';
-import { attach, draft, dedupeOf, existing, fill, index, raise, readLater, settle, type Item } from './items.ts';
+import { attach, cardsLater, draft, dedupeOf, existing, fill, fillCards, index, raise, readLater, reread, settle, type Item } from './items.ts';
 import { addJob, work } from './jobs.ts';
-import { addMedia, download, filePath, type Media } from './media.ts';
+import { addMedia, download, filePath, sweep, type Media } from './media.ts';
 import { headline, readWords } from './ocr.ts';
 import { findBook, findCover, findPerson } from './sources/facts.ts';
 import { calm } from './words.ts';
@@ -22,13 +22,17 @@ async function fetchInto(user: string, i: string, data: any, tries: number) {
     tx(() => {
       const kind = ['book', 'person'].includes(it.kind) ? it.kind : d.kind;
       run('UPDATE items SET kind = ?, title = CASE WHEN ? THEN title ELSE ? END, author = ?, body = CASE WHEN ? THEN body ELSE ? END, url = ?, source = ?, dedupe = ?, data = ?, state = ? WHERE id = ?', cat?.type === 'books' && d.kind !== 'post' ? 'book' : cat?.type === 'persons' && d.kind !== 'post' ? 'person' : kind, data.keep && it.title ? 1 : 0, d.title, d.author, data.keep && d.kind !== 'post' && it.body ? 1 : 0, d.body, d.url, d.source, d.dedupe, JSON.stringify(d.data), 'ready', i);
-      run('DELETE FROM media WHERE item = ?', i); attach(i, d, data.images, !!cat?.rules.videos); index(i); addJob(user, data.keep ? 'cover' : 'media', i); if (!data.keep) settle(user, i, data.split);
+      run('DELETE FROM media WHERE item = ?', i); attach(i, d, data.images, !!cat?.rules.videos); index(i); addJob(user, data.keep ? 'cover' : 'media', i); cardsLater(user, i); if (!data.keep) settle(user, i, data.split);
     });
   } catch (e) { if (tries >= 4) run("UPDATE items SET state = 'ready', data = json_set(data, '$.blocked', json('true')) WHERE id = ?", i); throw e; }
 }
 work('media', pictures); work('cover', pictures);
 work('fetch', ({ user, item: i, data, tries }) => fetchInto(user, i, data, tries));
 work('xfill', ({ user, item: i, data, tries }) => fetchInto(user, i, { ...data, keep: true }, tries));
+work('cards', ({ user, item: i }) => fillCards(user, i));
+work('sweep', async ({ data }) => sweep(data.files));
+/* Nobody waits for this one, so a page that does not answer is simply left as it is. */
+work('again', async ({ user, item: i }) => { await reread(user, i, undefined, true).catch(() => {}); });
 work('book', async ({ user, item: i }) => {
   const it = item(i); if (!it?.title) return; const f = json<any>(it.fields, {}), b = await findBook(it.title, f.author?.src === 'You' ? f.author.v : it.author); if (!b) return;
   fill(i, 'Open Library', { author: b.author, year: b.year }); const now = json<any>(item(i)!.fields, {});

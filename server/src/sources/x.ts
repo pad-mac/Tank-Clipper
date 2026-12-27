@@ -1,8 +1,10 @@
 import { FX } from '../config.ts';
 import { getJson, Http } from '../net.ts';
 
-export type Shot = { kind: 'image' | 'video'; url: string; w?: number; h?: number; alt?: string; poster?: string };
-export type Post = { id: string; text: string; at: number; url: string; name: string; handle: string; likes: number; reposts: number; media: Shot[]; quote?: Post; card?: { url: string; title: string; domain: string } };
+export type Shot = { kind: 'image' | 'video'; url: string; w?: number; h?: number; alt?: string; poster?: string; clip?: string };
+/** A link under a post, shown with the picture and title of its page. */
+export type Rich = { url: string; title: string; domain: string; video?: boolean; thumb?: string; media?: string; read?: boolean };
+export type Post = { id: string; text: string; at: number; url: string; name: string; handle: string; likes: number; reposts: number; media: Shot[]; quote?: Post; card?: Rich };
 export type Comment = Post & { reply?: string };
 export type Thread = { posts: Post[]; comments: Comment[]; name: string; handle: string; likes: number; reposts: number; at: number };
 
@@ -17,11 +19,16 @@ const shots = (m: any): Shot[] => (m?.all ?? []).map((a: any): Shot | null => {
   return { kind: 'video', url: best?.url ?? a.url, poster: a.thumbnail_url, w: a.width, h: a.height, alt: a.altText || '' };
 }).filter(Boolean) as Shot[];
 /** Pictures under a comment: a still for a video, and large instead of original size. */
-export const under = (m: Shot[]): Shot[] => m.slice(0, 4).map((s) => ({ kind: 'image', url: (s.kind === 'video' ? s.poster! : s.url).replace(/^(https:\/\/pbs\.twimg\.com\/media\/[^?]+\?(?:.*&)?name=)orig\b/, '$1large'), w: s.w, h: s.h, alt: s.alt }));
-const post = (s: any, deep = true): Post => ({
+export const under = (m: Shot[]): Shot[] => m.slice(0, 4).map((s) => ({ kind: 'image', url: (s.kind === 'video' ? s.poster! : s.url).replace(/^(https:\/\/pbs\.twimg\.com\/media\/[^?]+\?(?:.*&)?name=)orig\b/, '$1large'), w: s.w, h: s.h, alt: s.alt, ...(s.kind === 'video' && { clip: s.url }) }));
+/** Like X, the first link of a post without pictures gets a card. */
+function rich(s: any): Rich | undefined {
+  if (s.quote?.id || s.media?.all?.length) return; const url = (s.text ?? '').match(/https?:\/\/[^\s<>"]+/g)?.map((u: string) => u.replace(/[.,;:!?)\]…]+$/, '')).find((u: string) => URL.canParse(u) && !xId(u) && !/^https?:\/\/(t\.co|pic\.twitter\.com|(www\.)?(x|twitter)\.com)\//.test(u)) ?? s.card?.url; if (!url || !URL.canParse(url)) return;
+  const e = s.media?.external; return { url, title: s.card?.title ?? '', domain: s.card?.domain || new URL(url).hostname.replace(/^www\./, ''), ...(e?.type === 'video' && { video: true }), ...(e?.thumbnail_url && { thumb: e.thumbnail_url }) };
+}
+const post = (s: any, deep = true): Post => { const card = deep ? rich(s) : undefined; return {
   id: s.id, text: s.text ?? '', at: (s.created_timestamp ?? 0) * 1000, url: s.url, name: s.author?.name ?? '', handle: s.author?.screen_name ?? '', likes: s.likes ?? 0, reposts: s.reposts ?? 0, media: shots(s.media),
-  ...(deep && s.quote?.id && { quote: post(s.quote, false) }), ...(s.card?.url && { card: { url: s.card.url, title: s.card.title ?? '', domain: s.card.domain ?? '' } }),
-});
+  ...(deep && s.quote?.id && { quote: post(s.quote, false) }), ...(card && { card }),
+}; };
 
 /** Whole thread: the service returns at most 31 posts a call, so carry on from the last one. */
 async function thread(id: string) {

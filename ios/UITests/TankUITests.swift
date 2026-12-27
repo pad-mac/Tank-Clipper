@@ -82,6 +82,21 @@ final class TankUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Read by the iPhone"].firstMatch.waitForExistence(timeout: 30), "The iPhone did not read the page"); shot("50-phone"); XCTAssertEqual(last("phone"), "phone read")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Save to'")).firstMatch.tap(); wait(3); shot("51-saved")
     }
+    /// Holding an entry opens the menu of iOS itself, and what is chosen there arrives on the server.
+    func test6Hold() {
+        let app = XCUIApplication(); app.launch(); XCTAssertTrue(app.staticTexts["Surface"].firstMatch.waitForExistence(timeout: 40)); wait(3)
+        let card = app.links.matching(NSPredicate(format: "label CONTAINS 'Read by the iPhone' OR label CONTAINS 'Every tank has'")).firstMatch; XCTAssertTrue(card.waitForExistence(timeout: 10)); let trash = app.buttons["Move to trash"].firstMatch
+        for n in 0..<3 where !trash.exists { card.press(forDuration: 1.4); shot("61-held-\(n)"); _ = trash.waitForExistence(timeout: 4) }
+        XCTAssertTrue(trash.exists, "Holding an entry did not open a menu"); if !trash.exists { labels(app); return }; wait(1); shot("62-menu")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Priority'")).firstMatch.tap(); wait(2); shot("63-priority"); app.buttons["High"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Priority is High"].firstMatch.waitForExistence(timeout: 10), "The choice did not arrive"); shot("64-chosen"); wait(1); XCTAssertTrue(card.isHittable, "The entry did not come back after the menu")
+        /* The finger that held the entry must not have opened it as well. A short tap still does. */
+        XCTAssertFalse(app.buttons["More"].firstMatch.exists); card.tap(); XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10)); wait(2); shot("65-entry")
+        app.links["Categories and currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(3)
+        app.links.matching(NSPredicate(format: "label BEGINSWITH 'Light' OR label BEGINSWITH 'Saved picture'")).firstMatch.tap(); let picture = app.buttons["Enlarge"].firstMatch; XCTAssertTrue(picture.waitForExistence(timeout: 10)); wait(2)
+        picture.press(forDuration: 1.4); let away = app.buttons["Remove picture"].firstMatch; XCTAssertTrue(away.waitForExistence(timeout: 5), "Holding a picture did not open a menu"); wait(1); shot("66-picture"); guard away.exists else { return }
+        away.tap(); let undo = app.buttons["Undo"].firstMatch; XCTAssertTrue(undo.waitForExistence(timeout: 10)); shot("67-removed"); undo.tap(); XCTAssertTrue(app.staticTexts["Put back"].firstMatch.waitForExistence(timeout: 10)); shot("68-back")
+    }
     /// Who read a page last, and how it went.
     private func last(_ path: String) -> String {
         let t = ask("/api/login", nil, ["password": "correct horse"])["token"] as? String, all = ask("/api/reads", t)["reads"] as? [[String: Any]] ?? [], r = all.first { ($0["url"] as? String ?? "").hasSuffix("/" + path) }

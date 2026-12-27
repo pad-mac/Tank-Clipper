@@ -10,6 +10,7 @@ import { makeExport, restore } from './backup.ts';
 import { DATA, dirs, VERSION, WEB } from './config.ts';
 import { addCategory, all, get, id, json, run, TYPES, tx, type CategoryType } from './db.ts';
 import { keepFont, ownFont } from './fonts.ts';
+import { icon } from './icons.ts';
 import * as imp from './imports.ts';
 import * as it from './items.ts';
 import { download, filePath, intake, mediaRow, setMedia, SIZES, thumb } from './media.ts';
@@ -61,7 +62,7 @@ export async function build() {
     const u = me(q), url = it.cleanUrl(String(body(q).url ?? '')); const known = it.existing(u, it.dedupeOf(url));
     let d: it.Draft; try { d = await it.draft(u, url, given(body(q).page)); } catch (e: any) { if (e instanceof Bad) throw e; throw new Bad(e?.message && !/fetch failed|abort|ENOTFOUND|EAI/i.test(e.message) ? e.message : 'That page could not be reached. You can still save the link.', 502); }
     const old = known ?? it.existing(u, d.dedupe), extra = old && it.cards([old])[0], site = d.source;
-    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, blocked: !!d.data.blocked, why: d.data.blocked ? it.why(d.data.why, site) : undefined, mends: !!old && !d.data.blocked && it.lacking(old), shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
+    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, has: (d.data.lists ?? []).map((l: any) => ({ name: l.name, n: l.rows.filter((r: string[]) => !r[0].startsWith('# ')).length })), blocked: !!d.data.blocked, why: d.data.blocked ? it.why(d.data.why, site) : undefined, mends: !!old && !d.data.blocked && it.lacking(old), shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
   });
   app.post('/api/uploads', async (q) => {
     me(q); const out: any[] = [];
@@ -84,7 +85,11 @@ export async function build() {
   app.get('/api/wanted', async (q) => it.wanted(me(q)));
   app.post('/api/wanted/:id/missed', async (q) => { it.tried(me(q), p(q), body(q).k === 'seek' ? 'seek' : 'help'); return {}; });
   app.post('/api/media/:id', async (q) => { const u = me(q), m = mediaRow(u, p(q)); if (!m) throw new Bad('Not found', 404); if (m.hash) return {}; const f = await q.file({ limits: { fileSize: 60_000_000 } }); if (!f) throw new Bad('Choose a file'); try { setMedia(m.id, await intake(f.file, m.kind, f.mimetype)); } catch { it.tried(u, m.item, 'seek'); throw new Bad('That is not a picture Tank can keep'); } it.index(m.item); it.readLater(u, m.item); return {}; });
-  app.get('/api/reads', async (q) => ({ reads: it.reads(me(q)) }));
+  app.get('/api/reads', async (q) => ({ reads: it.reads(me(q)), left: it.left(me(q)) }));
+  app.post('/api/again', async (q) => ({ count: it.again(me(q)) }));
+  app.post('/api/items/:id/drop', async (q) => { const u = me(q), b = body(q), undo = it.drop(u, p(q), Array.isArray(b.media) ? b.media.map(String) : []); return { undo, item: it.detail(u, p(q)) }; });
+  app.post('/api/items/:id/undrop', async (q) => { const u = me(q); it.putBack(u, p(q), String(body(q).undo ?? '')); return it.detail(u, p(q)); });
+  app.get('/api/items/:id/clip/:media', async (q) => it.clip(me(q), p(q), (q.params as any).media, qs(q).fresh === '1'));
   app.post('/api/items/:id/raise', async (q) => { const u = me(q), i = get<it.Item>('SELECT * FROM items WHERE id = ? AND user = ?', p(q), u); if (!i) throw new Bad('Not found', 404); it.raise(i); return {}; });
   app.get('/api/trash', async (q) => ({ items: it.cards(all<it.Item>('SELECT * FROM items WHERE user = ? AND deleted IS NOT NULL ORDER BY deleted DESC LIMIT 300', me(q))) }));
   app.delete('/api/trash', async (q) => ({ removed: it.emptyTrash(me(q), true) }));
@@ -124,6 +129,8 @@ export async function build() {
     return r.header('content-length', size).send(createReadStream(file));
   });
 
+  app.get('/icon/:host', async (q, r) => { me(q); const i = await icon(String((q.params as any).host)); if (i.file) return r.type('image/webp').header('cache-control', 'private, max-age=2592000').send(i.file); return r.code(404).header('cache-control', i.sure ? 'private, max-age=86400' : 'no-store').send({ error: 'No icon' }); });
+
   // ---------- importing
   app.get('/api/import', async (q) => { const u = me(q); return { runs: imp.imports(u), raindrop: !!imp.token(u) }; });
   app.post('/api/import/raindrop/folders', async (q) => { const f = await imp.raindropFolders(me(q), body(q).token); if (!f) throw new Bad('Add your Raindrop token first'); return { folders: f }; });
@@ -145,7 +152,7 @@ export async function build() {
   app.post('/api/restore', async (q) => { const u = me(q), t = join(dirs.tmp, `up-${randomBytes(6).toString('hex')}.zip`); try { const f = await q.file({ limits: { fileSize: 500_000_000_000 } }); if (!f) throw new Bad('Choose an export file'); await pipeline(f.file, createWriteStream(t)); return await restore(t, { user: u }); } finally { rmSync(t, { force: true }); } });
   app.get('/api/space', async (q) => { me(q); return { media: get<{ b: number }>('SELECT coalesce(sum(b), 0) b FROM (SELECT DISTINCT hash, bytes b FROM media WHERE hash IS NOT NULL)')!.b, database: statSync(join(DATA, 'tank.sqlite')).size }; });
 
-  if (existsSync(WEB)) await app.register(fastifyStatic, { root: WEB, cacheControl: false, setHeaders: (r, f) => { r.header('cache-control', /[\\/]assets[\\/]/.test(f) ? 'public, max-age=31536000, immutable' : 'no-cache'); r.header('content-security-policy', "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); } });
-  app.setNotFoundHandler((q, r) => { if (q.url.startsWith('/api/') || q.url.startsWith('/media/') || !existsSync(WEB) || q.method !== 'GET') return r.code(404).send({ error: 'Not found' }); return r.sendFile('index.html'); });
+  if (existsSync(WEB)) await app.register(fastifyStatic, { root: WEB, cacheControl: false, setHeaders: (r, f) => { r.header('cache-control', /[\\/]assets[\\/]/.test(f) ? 'public, max-age=31536000, immutable' : 'no-cache'); r.header('content-security-policy', "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: https://video.twimg.com; style-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"); } });
+  app.setNotFoundHandler((q, r) => { if (q.url.startsWith('/api/') || q.url.startsWith('/media/') || q.url.startsWith('/icon/') || !existsSync(WEB) || q.method !== 'GET') return r.code(404).send({ error: 'Not found' }); return r.sendFile('index.html'); });
   return app;
 }

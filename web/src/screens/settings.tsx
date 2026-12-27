@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, ask, kept, native, server, type Prefs } from '../api.ts';
 import { bytes, count, day, dress, dropHome, go, home, loadHome, n, oops, say, setPrefs, touch, useHome, useLoad } from '../state.ts';
-import { Bar, Head, Ic, Se, Sheet, Sure, Toggle, Trio } from '../ui.tsx';
+import { Bar, Head, Ic, Se, Sheet, Site, Sure, Toggle, Trio } from '../ui.tsx';
 import { passkey, setSignedOut } from './door.tsx';
 
 const Next = ({ a, b, href, on }: { a: string; b?: string; href?: string; on?: () => void }) => { const x = <><span>{a}</span><span class="row k num" style="gap:8px">{b}<Ic n="chev" s={18} /></span></>; return href ? <a class="line" href={href}>{x}</a> : <button type="button" class="line" onClick={on}>{x}</button>; };
@@ -25,11 +25,14 @@ type Read = { at: number; url: string; site: string; how: string; result: string
 const WHO: Record<string, string> = { server: 'Your server', api: 'Its address for apps', safari: 'Safari', phone: 'Your iPhone' };
 const WENT: Record<string, string> = { read: 'read', check: 'asked whether a person is reading', refused: 'turned away', busy: 'asked to slow down', down: 'the site has trouble', empty: 'got an empty page', failed: 'not reached' };
 /** Why a link has no title or picture: every attempt, newest first. */
+const hostOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '').replace(/^youtu\.be$/, 'youtube.com'); } catch { return u; } };
 export function Reads() {
-  const { d } = useLoad<{ reads: Read[] }>('/api/reads');
+  const { d, set } = useLoad<{ reads: Read[]; left: number }>('/api/reads'), left = d?.left ?? 0;
+  useEffect(() => { if (!left) return; const t = setInterval(() => { api('GET', '/api/reads').then((x) => { set(x); if (!x.left) touch(); }, () => {}); }, 5000); return () => clearInterval(t); }, [!left]);
   return <div class="screen"><div class="pad"><Bar to="/settings" /><div class="col" style="gap:8px"><Se s={38} l={1.05} as="h1">Links and pages</Se><span class="k2" style="line-height:1.45">How reading your last links went. When a site turns your server away, Tank tries from your iPhone. Sharing the page from Safari works best.</span></div>
+    <div class="box"><button type="button" class="line tall" disabled={left > 0} onClick={() => void api<{ count: number }>('POST', '/api/again').then((r) => { if (d) set({ ...d, left: r.count }); say(r.count ? `Looking at ${count(r.count, 'link')} again` : 'Nothing to look at'); }, oops)}><span class="col grow" style="gap:2px"><b>{left ? `${count(left, 'link')} to go` : 'Look at older links again'}</b><span class="k" style="line-height:1.4">{left ? 'Runs in the background, you can close Tank' : 'Adds recipes, tracks, longer texts and link cards. What you typed stays.'}</span></span>{!left && <span style="color:var(--ink3)"><Ic n="chev" s={18} /></span>}</button></div>
     {d && !d.reads.length && <p class="k2">Nothing read yet</p>}
-    {!!d?.reads.length && <div class="box">{d.reads.map((r) => <div class="line tall"><span class="col" style="gap:2px;min-width:0"><span class="cut">{r.result === 'read' && r.detail ? r.detail : r.url.replace(/^https?:\/\/(www\.)?/, '')}</span><span class="tiny" style="line-height:1.4">{WHO[r.how] ?? r.how}: {WENT[r.result] ?? r.result}{r.result === 'failed' && r.detail ? ` (${r.detail})` : ''}, {day(r.at)}</span></span></div>)}</div>}</div></div>;
+    {!!d?.reads.length && <div class="box">{d.reads.map((r) => <div class="line tall"><span class="col" style="gap:2px;min-width:0"><span class="cut">{r.result === 'read' && r.detail ? r.detail : r.url.replace(/^https?:\/\/(www\.)?/, '')}</span><span class="tiny"><Site s={hostOf(r.url)} /></span><span class="tiny" style="line-height:1.4">{WHO[r.how] ?? r.how}: {WENT[r.result] ?? r.result}{r.result === 'failed' && r.detail ? ` (${r.detail})` : ''}, {day(r.at)}</span></span></div>)}</div>}</div></div>;
 }
 
 export function Look() {

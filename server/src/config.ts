@@ -17,5 +17,5 @@ export const PRIORITIES = ['High', 'Middle', 'Low', 'No'] as const;
 /** How long an item stays on Surface, by priority. */
 export const LIFE = [120 * DAY, 30 * DAY, 14 * DAY, 4 * DAY];
 
-export const dirs = { media: join(DATA, 'media'), thumbs: join(DATA, 'thumbs'), tmp: join(DATA, 'tmp'), fonts: join(DATA, 'fonts') };
+export const dirs = { media: join(DATA, 'media'), thumbs: join(DATA, 'thumbs'), tmp: join(DATA, 'tmp'), fonts: join(DATA, 'fonts'), icons: join(DATA, 'icons') };
 export function makeDirs() { for (const d of [DATA, ...Object.values(dirs)]) mkdirSync(d, { recursive: true }); }

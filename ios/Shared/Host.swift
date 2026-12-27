@@ -37,7 +37,7 @@ final class Files: NSObject, WKURLSchemeHandler {
         running[id] = Task { @MainActor in
             do {
                 let data: Data, type: String
-                if path.hasPrefix("/media/") || path == "/api/font" { (data, type) = try await media(path + (url.query.map { "?\($0)" } ?? "")) }
+                if path.hasPrefix("/media/") || path.hasPrefix("/icon/") || path == "/api/font" { (data, type) = try await media(path + (url.query.map { "?\($0)" } ?? "")) }
                 else if path.hasPrefix("/shared/"), let i = Int(path.dropFirst(8)), input.files.indices.contains(i) { data = try Data(contentsOf: input.files[i].url, options: .mappedIfSafe); type = input.files[i].type }
                 else {
                     let f = Bundle.main.bundleURL.appendingPathComponent("Web").appendingPathComponent(path == "/" ? "index.html" : path).standardizedFileURL
@@ -64,6 +64,10 @@ final class Files: NSObject, WKURLSchemeHandler {
             var sum = 0; for (f, _, size) in all { sum += size; if sum > limit { try? FileManager.default.removeItem(at: f) } }
         }
     }
+    /// A picture as a file of its own, to hand to another app.
+    func lend(_ id: String) async throws -> URL {
+        let (d, type) = try await media("/media/\(id)?s=o"), end = UTType(mimeType: type.components(separatedBy: ";")[0])?.preferredFilenameExtension ?? "jpg", to = FileManager.default.temporaryDirectory.appendingPathComponent("Picture.\(end)"); try d.write(to: to, options: .atomic); return to
+    }
     func export(_ path: String) async throws -> URL {
         var r = try request(path); r.timeoutInterval = 3600; let (tmp, res) = try await net.download(for: r); guard let h = res as? HTTPURLResponse, h.statusCode == 200 else { throw URLError(.badServerResponse) }
         let to = FileManager.default.temporaryDirectory.appendingPathComponent(res.suggestedFilename ?? "tank.zip"); try? FileManager.default.removeItem(at: to); try FileManager.default.moveItem(at: tmp, to: to); return to
@@ -88,8 +92,12 @@ enum Reader {
     }
 }
 
+/// What lies under your finger, as the interface describes it: where it is, and what its menu offers.
+struct Press { let id = UUID(), rect: CGRect, radius: CGFloat, menu: [[String: Any]]; var picture: UIImage? }
+
 /// The interface in a native frame. Used by the app and by the share menu.
-class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate {
+class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UIContextMenuInteractionDelegate {
+    private var press: Press?, held: Press?
     let files = Files(); private(set) var web: WKWebView!; var gather: Task<SharedInput, Never>?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
     private var answered = false
     private let choice = UISelectionFeedbackGenerator(), touch = UIImpactFeedbackGenerator(style: .light), result = UINotificationFeedbackGenerator()
@@ -104,7 +112,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         #if DEBUG
         web.isInspectable = true
         #endif
-        view.addSubview(web); wear(saved); start()
+        view.addSubview(web); wear(saved); start(); if gather == nil { web.addInteraction(UIContextMenuInteraction(delegate: self)) }
         spinner.hidesWhenStopped = true; spinner.color = .secondaryLabel; spinner.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(spinner)
         NSLayoutConstraint.activate([spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
         Task { try? await Task.sleep(for: .seconds(0.7)); if !answered { spinner.startAnimating() } }
@@ -132,6 +140,12 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "remember": files.server = b["server"] as? String ?? ""; files.token = b["token"] as? String ?? ""; if !files.token.isEmpty { Vault.save(files.server, files.token) }; return (true, nil)
         case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)
         case "tone": let t = b["tone"] as? String, s: UIUserInterfaceStyle = t == "light" ? .light : t == "dark" ? .dark : .unspecified; wear(s); UserDefaults.standard.set(s.rawValue, forKey: "tone"); return (true, nil)
+        case "press": hold(b); return (true, nil)
+        case "release": press = nil; return (true, nil)
+        case "share":
+            var things: [Any] = []; if let s = b["url"] as? String, let u = URL(string: s) { things.append(u) } else if let t = b["text"] as? String { things.append(t) }
+            if let id = b["media"] as? String { do { things.append(try await files.lend(id)) } catch { return (nil, "This picture could not be fetched") } }
+            if things.isEmpty { return (nil, "There is nothing to share") }; offer(things); return (true, nil)
         case "open": if let s = b["url"] as? String, let u = URL(string: s), ["http", "https"].contains(u.scheme) { leave(u) }; return (true, nil)
         case "copy": UIPasteboard.general.string = b["text"] as? String; return (true, nil)
         case "keep": let ids = b["media"] as? [String] ?? []; Task { await files.keep(ids) }; return (true, nil)
@@ -148,10 +162,48 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "fetch":
             guard let s = b["url"] as? String, let u = URL(string: s), let got = await Reader.read(u, picture: b["picture"] as? Bool ?? false) else { return (nil, "Not reachable") }; return (got, nil)
         case "export":
-            do { let f = try await files.export(b["path"] as? String ?? "/api/export"), a = UIActivityViewController(activityItems: [f], applicationActivities: nil); a.popoverPresentationController?.sourceView = view; a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1); present(a, animated: true); return (true, nil) } catch { return (nil, "The export did not come through") }
+            do { offer([try await files.export(b["path"] as? String ?? "/api/export")]); return (true, nil) } catch { return (nil, "The export did not come through") }
         default: return (nil, "Unknown")
         }
     }
+    private func offer(_ things: [Any]) { let a = UIActivityViewController(activityItems: things, applicationActivities: nil); a.popoverPresentationController?.sourceView = view; a.popoverPresentationController?.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1); present(a, animated: true) }
+
+    // MARK: holding something
+    /* iOS asks for the menu while the finger is still down and does not wait. So the interface says at once what was touched, and a moment later, if the finger stays, its picture is taken. */
+    private func hold(_ b: [String: Any]) {
+        let n = { (k: String) in CGFloat((b[k] as? NSNumber)?.doubleValue ?? 0) }, r = CGRect(x: n("x"), y: n("y"), width: n("w"), height: n("h")).intersection(web.bounds)
+        guard !r.isNull, r.width > 8, r.height > 8, let menu = b["menu"] as? [[String: Any]] else { press = nil; return }
+        let p = Press(rect: r, radius: n("r"), menu: menu); press = p
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(0.08)); guard press?.id == p.id else { return }
+            let c = WKSnapshotConfiguration(); c.rect = r; c.afterScreenUpdates = false
+            web.takeSnapshot(with: c) { [weak self] i, _ in guard let self, let i else { return }; if self.press?.id == p.id { self.press?.picture = i }; if self.held?.id == p.id { self.held?.picture = i } }
+        }
+    }
+    private func tell(_ call: String) { web.evaluateJavaScript(call, completionHandler: nil) }
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, configurationForMenuAtLocation at: CGPoint) -> UIContextMenuConfiguration? {
+        guard let p = press, p.rect.insetBy(dx: -6, dy: -6).contains(at), !p.menu.isEmpty else { return nil }
+        held = p; tell("window.tankHeld && tankHeld(1)"); let c = UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in guard let self else { return nil }; return UIMenu(children: p.menu.compactMap { self.part($0) }) }; c.preferredMenuElementOrder = .fixed; return c
+    }
+    private func part(_ m: [String: Any]) -> UIMenuElement? {
+        let name = m["label"] as? String ?? "", sub = m["sub"] as? String, icon = (m["icon"] as? String).flatMap { UIImage(systemName: $0) }
+        if let inside = m["items"] as? [[String: Any]] { let k = inside.compactMap { part($0) }; return m["group"] as? Bool == true ? UIMenu(options: .displayInline, children: k) : UIMenu(title: name, subtitle: sub, image: icon, children: k) }
+        guard let id = m["id"] as? String, let d = try? JSONEncoder().encode([id]), let arg = String(data: d, encoding: .utf8) else { return nil }
+        return UIAction(title: name, subtitle: sub, image: icon, attributes: m["bad"] as? Bool == true ? .destructive : [], state: m["on"] as? Bool == true ? .on : .off) { [weak self] _ in self?.tell("window.tankChose && tankChose(...\(arg))") }
+    }
+    private func lifted() -> UITargetedPreview? {
+        guard let p = held, web.window != nil else { return nil }
+        let v = p.picture.map { UIImageView(image: $0) as UIView } ?? web.resizableSnapshotView(from: p.rect, afterScreenUpdates: false, withCapInsets: .zero) ?? UIView(); v.frame = CGRect(origin: .zero, size: p.rect.size)
+        let look = UIPreviewParameters(); look.backgroundColor = .clear; look.visiblePath = UIBezierPath(roundedRect: v.bounds, cornerRadius: p.radius)
+        return UITargetedPreview(view: v, parameters: look, target: UIPreviewTarget(container: web, center: CGPoint(x: p.rect.midX, y: p.rect.midY)))
+    }
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? { lifted() }
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? { lifted() }
+    /* While the picture floats, its place in the page stays empty. */
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { tell("window.tankHeld && tankHeld(2)") }
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { if let a { a.addCompletion { [weak self] in self?.settle() } } else { settle() } }
+    private func settle() { tell("window.tankHeld && tankHeld(0)") }
+
     func leave(_ u: URL) { }
     func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy { guard let u = a.request.url else { return .cancel }; if u.scheme == Files.scheme || u.scheme == "about" { return .allow }; if a.navigationType == .linkActivated { leave(u) }; return .cancel }
     func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { if let u = a.request.url { leave(u) }; return nil }

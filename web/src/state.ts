@@ -8,7 +8,8 @@ export async function loadHome() { home = await read<Home>('/api/home'); dress(h
 export const dropHome = () => { home = null; tell(); };
 export const category = (id: string | null) => home?.categories.find((c) => c.id === id) as Category | undefined;
 export const current = (id: string) => home?.currents.find((c) => c.id === id) as Current | undefined;
-export const placeOf = (i: { category: string | null; currents: string[] }) => [category(i.category)?.name, ...i.currents.map((c) => current(c)?.name)].filter(Boolean).join(', ');
+/** Where something lives, without the place you are looking at. */
+export const placeOf = (i: { category: string | null; currents: string[] }, here: string[] = []) => [i.category, ...i.currents].filter((x): x is string => !!x && !here.includes(x)).map((x) => (category(x) ?? current(x))?.name).filter(Boolean).join(', ');
 
 /** Screens listen here to refetch after something was saved, moved or deleted. */
 let stamp = 0; const changed = new Set<() => void>();

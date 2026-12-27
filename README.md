@@ -52,6 +52,10 @@ For a regular copy, add a line like this to root's crontab and fetch the file fr
 - Some sites turn servers away. **Sharing from Safari** still works, because the share menu takes title, summary, artist and pictures from the page you have open. For links from other apps the iPhone tries by itself, also for older entries while Tank is open. **Read again** in an entry's menu keeps its place, notes and dates.
 - Settings, **Links and pages** shows how reading the last links went. `tank check <link>` shows what your server gets to see.
 - **Read words in pictures** is a rule per category, off by default. It runs on your server with [Tesseract](https://github.com/naptha/tesseract.js) (English and German), one picture after another, after saving. Clear print works well, drawn lettering does not. For books, a title is only taken when Open Library knows a book by that name and author, or when it stands out clearly.
+- Recipes, track lists, release dates, prices and the like come from the description most sites put into their pages for search engines ([schema.org](https://schema.org)). One reader for all of them, no rules per site and no AI. A page without that description stays title, text and pictures.
+- Links under a post on X get a small card. For that your server opens the linked page once. Videos you do not save play straight from X while they exist there.
+- Small site icons are fetched by your server from the sites themselves and kept there.
+- Settings, **Links and pages**, **Look at older links again** goes through everything saved earlier, slowly and in the background. It only adds, and what you typed stays.
 - Titles Tank finds in capitals become title case. What you type stays as you typed it.
 - Raindrop imports with a test token, Eagle by choosing the library folder in a browser on your computer. Both keep their dates.
 

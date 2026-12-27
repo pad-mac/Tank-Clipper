@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ask, buzz, connect, Failed, help, native, onSignedOut, server, shared, token, type Card } from './api.ts';
 import { Door, onDoor } from './screens/door.tsx';
+import { HeldMenu } from './held.tsx';
 import { Inspector, Item } from './screens/item.tsx';
 import { Category, Current, Index, Rules, Search, Trash } from './screens/lists.tsx';
 import { Add, EditPlace, onAdd, onEdit, sharedInput } from './screens/picker.tsx';
@@ -40,7 +41,7 @@ function Root() {
   const start = () => { if (native && (!server || !token)) return set('door'); loadHome().then(() => { set('in'); if (!share) { void syncOffline(); setTimeout(() => void help(touch), 4000); } }, (e) => set(e instanceof Failed && e.status === 401 ? 'door' : e.message)); };
   useEffect(() => { onSignedOut(() => set('door')); onDoor(() => set('door')); start(); const f = () => { if (!document.hidden && home) { void syncOffline(); if (!share) void help(touch); } }; document.addEventListener('visibilitychange', f); (window as any).tankOpen = (url: string) => { location.hash = `/add?url=${encodeURIComponent(url)}`; }; return () => document.removeEventListener('visibilitychange', f); }, []);
   const body = s === 'wait' ? null : s === 'door' ? <Door open={start} share={share} /> : s === 'in' && home ? share ? <Share /> : <App /> : s === 'in' ? null : <div class="shell" style="display:flex;align-items:center;justify-content:center"><Empty a="Tank cannot be reached" b={s}><button type="button" class="pill s" style="margin-top:12px" onClick={start}>Try again</button></Empty></div>;
-  return <>{body}<Toast /></>;
+  return <>{body}<HeldMenu /><Toast /></>;
 }
 if (!native && 'serviceWorker' in navigator && import.meta.env.PROD) void navigator.serviceWorker.register('./sw.js').catch(() => {});
 /* One place decides which taps are felt: choosing and switching, and buttons that do something. Opening an entry stays silent. */
