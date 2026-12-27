@@ -93,7 +93,7 @@ enum Reader {
 }
 
 /// What lies under your finger, as the interface describes it: where it is, and what its menu offers.
-struct Press { let id = UUID(), rect: CGRect, radius: CGFloat, menu: [[String: Any]]; var picture: UIImage? }
+struct Press { let id = UUID(); let rect: CGRect; let radius: CGFloat; let menu: [[String: Any]]; var picture: UIImage? }
 
 /// The interface in a native frame. Used by the app and by the share menu.
 class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UIContextMenuInteractionDelegate {
