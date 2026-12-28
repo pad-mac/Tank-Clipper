@@ -21,7 +21,7 @@ export const ICONS = {
  "priority": [
   1.0,
   -12,
-  -12,
+  -10.5,
   "<circle cx=\"12\" cy=\"8\" r=\"3\"/><path d=\"M4.5 16h15\"/>"
  ],
  "back": [

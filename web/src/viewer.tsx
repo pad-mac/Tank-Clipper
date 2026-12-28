@@ -25,7 +25,17 @@ export function Viewer({ list, at, close, more, place, hide, round, off, again }
   const state = useRef({ k, list, bare, play }); state.current = { k, list, bare, play };
 
   // ---------- moving
-  const pose = () => { if (!cur.current) return; if (g.mode) cur.current.style.willChange = 'transform'; cur.current.style.transform = g.s === 1 && !g.tx && !g.ty ? '' : `translate(${g.tx.toFixed(2)}px, ${g.ty.toFixed(2)}px) scale(${g.s.toFixed(4)})`; };
+  /* What lies on the picture has no ground of its own. So it is light over what is dark and dark over what is light, as the glass of iOS does it. */
+  const grain = useRef<{ of: string; w: number; h: number; d: Uint8ClampedArray } | null>(null), dye = useRef(0), adapt = () => { dye.current ||= window.setTimeout(() => {
+    dye.current = 0; const x = state.current.list[state.current.k], img = [...(cur.current?.querySelectorAll('img') ?? [])].find((e) => e.complete && e.naturalWidth), v = box.current; if (!x || !v) return; const f = fit(x), empty = v.classList.contains('bare') ? 0 : document.documentElement.dataset.tone === 'light' ? 0.91 : 0.08;
+    if (img && grain.current?.of !== x.m.id) try { const w = 40, h = clamp(Math.round((40 * f.h) / f.w), 4, 160), c = document.createElement('canvas'); c.width = w; c.height = h; const y = c.getContext('2d', { willReadFrequently: true })!; y.drawImage(img, 0, 0, w, h); grain.current = { of: x.m.id, w, h, d: y.getImageData(0, 0, w, h).data }; } catch { return; }
+    const q = grain.current?.of === x.m.id ? grain.current : null, l = W / 2 + g.tx - (f.w * g.s) / 2, t = H / 2 + g.ty - (f.h * g.s) / 2;
+    v.querySelectorAll<HTMLElement>('.ctl .circ, .ctl .count, .ctl .name, .ctl .strip').forEach((e) => {
+      const b = (e.querySelector(':scope > span') ?? e).getBoundingClientRect(); let sum = 0; for (let i = 0; i < 48; i++) { const px = (b.left + (b.width * ((i % 12) + 0.5)) / 12 - l) / (f.w * g.s), py = (b.top + (b.height * ((i >> 2) % 4 + 0.5)) / 4 - t) / (f.h * g.s); if (!q || px < 0 || py < 0 || px >= 1 || py >= 1) sum += empty; else { const n = (Math.floor(py * q.h) * q.w + Math.floor(px * q.w)) * 4; sum += (0.299 * q.d[n] + 0.587 * q.d[n + 1] + 0.114 * q.d[n + 2]) / 255; } }
+      const by = sum / 48, was = e.dataset.on; e.dataset.on = by > (was === 'dark' ? 0.53 : was === 'light' ? 0.48 : 0.5) ? 'light' : 'dark';
+    });
+  }, 90); };
+  const pose = () => { adapt(); if (!cur.current) return; if (g.mode) cur.current.style.willChange = 'transform'; cur.current.style.transform = g.s === 1 && !g.tx && !g.ty ? '' : `translate(${g.tx.toFixed(2)}px, ${g.ty.toFixed(2)}px) scale(${g.s.toFixed(4)})`; };
   const still = () => { g.s = 1; g.tx = g.ty = 0; };
   const ends = (s: number) => { const f = fit(state.current.list[state.current.k]); return { x: Math.max(0, (f.w * s - W) / 2), y: Math.max(0, (f.h * s - H) / 2) }; };
   /** Eases the picture to a place and size. */
@@ -43,6 +53,8 @@ export function Viewer({ list, at, close, more, place, hide, round, off, again }
   useEffect(() => { if (!list.length) close(); else if (found < 0) setId(now.m.id); }, [list]);
   useEffect(() => { const f = () => { still(); turned((n) => n + 1); requestAnimationFrame(() => slide(0)); }; addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
   useEffect(() => { if (native) void ask('quiet', { on: bare }).catch(() => {}); return () => { if (native && bare) void ask('quiet', { on: false }).catch(() => {}); }; }, [bare]);
+
+  useEffect(adapt); useEffect(() => () => clearTimeout(dye.current), []);
 
   // ---------- coming and going
   /** What the picture has to look like to lie exactly on the place it came from. */
@@ -125,7 +137,7 @@ export function Viewer({ list, at, close, more, place, hide, round, off, again }
   return <Over><div ref={box} class={`viewer${bare ? ' bare' : ''}`} role="dialog" aria-label="Picture" tabIndex={-1}><div class="ground" ref={ground} />
     <div class="reel" ref={reel}>{[k - 1, k, k + 1].map((j) => { const x = list[j]; if (!x) return null; const f = fit(x), on = j === k, p = on && play?.id === x.m.id ? play : null, m = pic(x.m.id);
       return <div key={x.m.id} style={`left:${(j - k) * step}px;right:${-(j - k) * step}px`} aria-hidden={!on} onClick={(e) => { if (e.target === e.currentTarget) leave(); }}><div class="pic" ref={on ? cur : undefined} style={`width:${f.w.toFixed(2)}px;height:${f.h.toFixed(2)}px`} onClick={() => { if (!p) setBare(!bare); }}>
-        {x.m.kind === 'video' ? <Video id={x.m.id} controls playsinline autoplay={on} preload="metadata" /> : p ? p.file ? <Video id={p.file} controls autoplay playsinline poster={m} /> : <video src={p.url} controls autoplay playsinline poster={m} /> : <><Still m={x.m} learn={(v) => { if (!(x.m.w && x.m.h) && !sizes[x.m.id]) learn({ ...sizes, [x.m.id]: v }); }} />
+        {x.m.kind === 'video' ? <Video id={x.m.id} controls playsinline autoplay={on} preload="metadata" /> : p ? p.file ? <Video id={p.file} controls autoplay playsinline poster={m} /> : <video src={p.url} controls autoplay playsinline poster={m} /> : <><Still m={x.m} learn={(v) => { if (on) adapt(); if (!(x.m.w && x.m.h) && !sizes[x.m.id]) learn({ ...sizes, [x.m.id]: v }); }} />
           {x.video && <button type="button" class="go" aria-label="Play the video" onClick={(e) => { e.stopPropagation(); void start(); }}><span class="play" /></button>}</>}</div></div>; })}</div>
     <div class="ctl t">{!i && many ? <span class="glass clear num count">{k + 1} of {count(list.length, 'picture')}</span> : null}<span class="grow" />
       <Circ glass n="share" label="Share picture" on={() => void share({ media: now.m.id })} />{i && <Circ glass n="more" label="More" at={(el) => { const e = entry(i); void openMenu(el, e.menu, e.run); }} />}<Circ glass n="close" label="Close" on={leave} /></div>

@@ -75,7 +75,7 @@ for (const k of ['touchend', 'touchcancel']) addEventListener(k, drop, { passive
 addEventListener('click', (e) => { if (!swallow) return; swallow = false; e.preventDefault(); e.stopPropagation(); }, true);
 if (!native) addEventListener('contextmenu', (e) => { const h = find(e.target); if (!h) return; e.preventDefault(); if (swallow) return; clearTimeout(timer); if ((e as PointerEvent).pointerType === 'touch') swallow = true; show(h, e.clientX, e.clientY); });
 /* When the menu closes, the picture travels back. The real thing appears just before it lands, so there are never two of them, nor none. Touch the page or scroll before that, and it is there at once and the picture lets go. */
-let landing = 0; const landed = () => { clearTimeout(landing); landing = 0; last?.box.classList.remove('lands'); }, loose = () => { if (!landing) return; landed(); requestAnimationFrame(() => requestAnimationFrame(() => void ask('loose').catch(() => {}))); };
+let landing = 0; const landed = () => { clearTimeout(landing); landing = 0; last?.box.classList.remove('lands'); }, loose = () => { if (!landing) return; const b = last!.box; landed(); b.style.transition = 'none'; requestAnimationFrame(() => { b.style.transition = ''; }); requestAnimationFrame(() => requestAnimationFrame(() => void ask('loose').catch(() => {}))); };
 if (native) document.addEventListener('scroll', loose, { capture: true, passive: true });
 Object.assign(window, { tankHeld: (stage: number) => { const was = last?.box.classList.contains('held'); swallow = stage > 0; landed(); if (!stage && was) { last!.box.classList.add('lands'); landing = window.setTimeout(landed, 480); } lift(stage === 2); }, tankChose: (id: string) => last?.run(id) });
 
