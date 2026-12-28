@@ -36,7 +36,7 @@ export function Currents() {
 }
 
 type View = Cat['rules']['layout'];
-const LAYOUT: [View, Icon, string, string][] = [['mixed', 'surface', 'Mixed', 'text.below.photo'], ['stream', 'stream', 'Stream', 'rectangle.grid.1x2'], ['images', 'rows', 'Images', 'photo.on.rectangle.angled'], ['covers', 'grid', 'Covers', 'square.grid.2x2'], ['list', 'list', 'List', 'list.bullet']];
+const LAYOUT: [View, Icon, string, string][] = [['mixed', 'mixed', 'Mixed', 'text.below.photo'], ['stream', 'stream', 'Stream', 'rectangle.grid.1x2'], ['images', 'rows', 'Images', 'photo.on.rectangle.angled'], ['covers', 'grid', 'Covers', 'square.grid.2x2'], ['list', 'list', 'List', 'list.bullet']];
 /** Everything about how a list looks, behind one button. Its picture is the layout you are in. */
 const Layouts = ({ v, set, of, every, setEvery }: { v: View; set: (v: View) => void; of?: View[]; every: boolean; setEvery: (v: boolean) => void }) => <Circ n={LAYOUT.find(([k]) => k === v)![1]} label="View" at={(el) => void openMenu(el, [group(...LAYOUT.filter(([k]) => !of || of.includes(k)).map(([k, , label, icon]) => ({ id: `v:${k}`, label, icon, on: k === v }))), ...(v === 'images' ? wallMenu(every) : [])], (id) => { buzz('select'); if (id.startsWith('v:')) set(id.slice(2) as View); else wallChose(id, setEvery); })} />;
 const Select = () => <Circ n="select" label="Select" on={() => select()} />;
