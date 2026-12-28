@@ -106,7 +106,7 @@ struct Press { let id = UUID(); let rect: CGRect; let radius: CGFloat; let menu:
 /// The interface in a native frame. Used by the app and by the share menu.
 class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDelegate, WKUIDelegate, UIContextMenuInteractionDelegate, UIScrollViewDelegate {
     private var press: Press?, held: Press?, keyboard: CGFloat = 0
-    private weak var floating: UIView?; private let crown = UIScrollView()
+    private weak var floating: UIView?; private var still: UIView?, whole = true, covered = false, resting: [UIGestureRecognizer] = []; private let crown = UIScrollView()
     let files = Files(); private(set) var web: WKWebView!; var gather: Task<SharedInput, Never>?; var finished: ((Bool) -> Void)?; private var loaded = false; private var waiting: String?
     private var answered = false
     private let choice = UISelectionFeedbackGenerator(), touch = UIImpactFeedbackGenerator(style: .light), result = UINotificationFeedbackGenerator()
@@ -168,7 +168,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "quiet": quiet(b["on"] as? Bool ?? false); return (true, nil)
         case "press": hold(b); return (true, nil)
         case "release": press = nil; return (true, nil)
-        case "loose": floating?.alpha = 0; return (true, nil)
+        case "loose": floating?.alpha = 0; drop(); return (true, nil)
         case "share":
             var things: [Any] = []; if let s = b["url"] as? String, let u = URL(string: s) { things.append(u) } else if let t = b["text"] as? String { things.append(t) }
             if let id = b["media"] as? String { do { things.append(try await files.lend(id)) } catch { return (nil, "This picture could not be fetched") } }
@@ -208,8 +208,10 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     }
     /* While something covers the page, its edge does not lead back. Only the gesture rests: with swiping back turned off altogether, iOS keeps no picture of the page, and swiping back later shows plain white. */
     private func edges(_ on: Bool) {
-        guard gather == nil else { return }; let e = (web.gestureRecognizers ?? []).filter { $0 is UIScreenEdgePanGestureRecognizer }
-        if e.isEmpty { web.allowsBackForwardNavigationGestures = on } else { for g in e { g.isEnabled = on } }
+        guard gather == nil, on == covered else { return }; covered = !on
+        if on { if resting.isEmpty { web.allowsBackForwardNavigationGestures = true }; for g in resting { g.isEnabled = true }; resting = []; return }
+        /* iOS keeps some of these switched off itself. Only what was on is switched off, and on again. */
+        resting = (web.gestureRecognizers ?? []).filter { $0 is UIScreenEdgePanGestureRecognizer && $0.isEnabled }; for g in resting { g.isEnabled = false }; if resting.isEmpty { web.allowsBackForwardNavigationGestures = false }
     }
     /// To whole pixels, as the page itself is drawn. Otherwise the picture would lie a fraction beside what it shows.
     private func sharp(_ r: CGRect) -> CGRect { let k = view.window?.screen.scale ?? 3, f = { (v: CGFloat) in (v * k).rounded() / k }; return CGRect(x: f(r.minX), y: f(r.minY), width: f(r.maxX) - f(r.minX), height: f(r.maxY) - f(r.minY)) }
@@ -250,9 +252,18 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     }
     func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? { lifted(false) }
     func contextMenuInteraction(_ i: UIContextMenuInteraction, configuration c: UIContextMenuConfiguration, dismissalPreviewForItemWithIdentifier id: any NSCopying) -> UITargetedPreview? { lifted(true) }
-    /* The real thing stays under its picture until that floats, and is back as soon as the menu closes. So there is never a gap, and nothing has to be handed over at the end. */
+    /* The real thing stays under its picture until that floats, and is back just before that lands. */
     func contextMenuInteraction(_ i: UIContextMenuInteraction, willDisplayMenuFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { tell("window.tankHeld && tankHeld(2)") }
-    func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) { let id = held?.id, done = { [weak self] in guard let self else { return }; if self.held?.id == id { self.held = nil } }; tell("window.tankHeld && tankHeld(0)"); if let a { a.addCompletion(done) } else { done() } }
+    func contextMenuInteraction(_ i: UIContextMenuInteraction, willEndFor c: UIContextMenuConfiguration, animator a: (any UIContextMenuInteractionAnimating)?) {
+        let p = held; drop(); whole = false; web.callAsyncJavaScript("window.tankHeld && await tankHeld(0)", arguments: [:], in: nil, in: .page) { [weak self] _ in self?.drop() }
+        if let a { a.addCompletion { [weak self] in self?.settle(p) } } else { settle(p) }
+    }
+    /* The page says when the real thing can be seen again. Should it take longer than the way back, a picture keeps its place. Scrolling on removes that at once. */
+    private func settle(_ p: Press?) {
+        if held?.id == p?.id { held = nil }; guard !whole, let p, let picture = p.picture else { return }
+        let v = UIImageView(image: picture); v.frame = p.rect; view.insertSubview(v, aboveSubview: web); still = v; DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak v] in v?.removeFromSuperview() }
+    }
+    private func drop() { whole = true; still?.removeFromSuperview(); still = nil }
 
     func leave(_ u: URL) { }
     func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy { guard let u = a.request.url else { return .cancel }; if u.scheme == Files.scheme || u.scheme == "about" { return .allow }; if a.navigationType == .linkActivated { leave(u) }; return .cancel }

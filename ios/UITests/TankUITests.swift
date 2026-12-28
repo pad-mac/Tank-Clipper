@@ -113,12 +113,12 @@ final class TankUITests: XCTestCase {
         let app = XCUIApplication(); app.launch(); let index = app.buttons["Categories"].firstMatch, middle = { (x: Double, y: Double) in app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }; XCTAssertTrue(index.waitForExistence(timeout: 60)); wait(3)
         /* The menu of a card opens and closes, then the page scrolls on at once. */
         let trash = app.buttons["Move to trash"].firstMatch
-        for n in 0..<2 { middle(0.27, 0.62).press(forDuration: 1.2); XCTAssertTrue(trash.waitForExistence(timeout: 5), "No menu"); wait(1); shot("80-held-\(n)"); middle(0.5, 0.04).tap(); if n == 1 { middle(0.5, 0.6).press(forDuration: 0.02, thenDragTo: middle(0.5, 0.35)) }; wait(1.5); shot("81-after-\(n)") }
+        for n in 0..<2 { middle(0.27, 0.62).press(forDuration: 1.2); XCTAssertTrue(trash.waitForExistence(timeout: 5), "No menu"); wait(1); shot("80-held-\(n)"); middle(0.93, 0.3).tap(); if n == 1 { middle(0.5, 0.6).press(forDuration: 0.02, thenDragTo: middle(0.5, 0.35)) }; wait(1.5); shot("81-after-\(n)") }
         index.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(3); look("Images", app, "82-view"); wait(2)
         app.buttons["Select"].firstMatch.tap(); wait(1); middle(0.2, 0.45).tap(); middle(0.75, 0.45).tap(); wait(1); shot("83-selected"); app.buttons["Category"].firstMatch.tap(); wait(1); shot("84-category"); middle(0.5, 0.25).tap(); wait(1); app.buttons["Done"].firstMatch.tap(); wait(1)
         middle(0.3, 0.45).tap(); wait(2); shot("85-picture"); app.buttons["More"].firstMatch.tap(); wait(1); shot("86-more"); middle(0.5, 0.45).tap(); wait(1)
         let name = app.links.matching(NSPredicate(format: "label BEGINSWITH 'Open '")).firstMatch; XCTAssertTrue(name.waitForExistence(timeout: 5)); name.press(forDuration: 0.9); wait(1); shot("87-words"); middle(0.5, 0.3).tap(); wait(1); name.tap(); wait(2); shot("88-entry")
-        middle(0.005, 0.5).press(forDuration: 0.05, thenDragTo: middle(0.6, 0.5), withVelocity: .slow, thenHoldForDuration: 0.8); wait(2); shot("89-back"); XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5), "Going back did not lead to the picture"); app.buttons["Close"].firstMatch.tap(); wait(1)
+        middle(0, 0.5).press(forDuration: 0.05, thenDragTo: middle(0.75, 0.5), withVelocity: 600, thenHoldForDuration: 0.4); wait(2); shot("89-back"); XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5), "Going back did not lead to the picture"); app.buttons["Close"].firstMatch.tap(); wait(1)
         app.buttons["Currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(2); app.buttons["More"].firstMatch.tap(); wait(1); shot("90-current")
     }
     /// Who read a page last, and how it went.
