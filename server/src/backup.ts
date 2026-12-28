@@ -21,6 +21,8 @@ Everything you saved, in one file. Keep it anywhere.
 tank.sqlite              The full database. Opens with any SQLite program.
 media/                   Every original picture and video, unchanged.
 readable/items.jsonl     One saved thing per line, with text, comments, fields, notes and dates.
+readable/articles/        The text of every page you kept, as Markdown with its pictures.
+                         Copy it into Obsidian or any other notes app, together with media/.
 readable/bookmarks.html  All links, in the format every browser and bookmark app can import.
 readable/categories.json, currents.json
 fonts/                   Your own title font, if you added one.
@@ -54,6 +56,12 @@ export async function makeExport(user: string, withMedia = true) {
       text(README, 'README.txt'); text(JSON.stringify(manifest, null, 2), 'manifest.json'); zip.addFile(snap, 'tank.sqlite', o); zip.addFile(lines, 'readable/items.jsonl', o);
       text(JSON.stringify(cats.map((c) => ({ ...c, fields: json(c.fields, []), rules: json(c.rules, {}) })), null, 2), 'readable/categories.json'); text(JSON.stringify(curs, null, 2), 'readable/currents.json');
       text(`<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Tank</TITLE>\n<H1>Tank</H1>\n<DL><p>\n${marks.join('\n')}\n</DL><p>\n`, 'readable/bookmarks.html');
+      const names = new Set<string>(), quoted = (s: string) => JSON.stringify(s.replace(/\s+/g, ' ').trim()), held = s.prepare("SELECT origin, hash, mime FROM media WHERE item = ? AND part = 'text' AND hash IS NOT NULL");
+      for (const a of s.prepare('SELECT a.md, a.title head, a.author by, a.at, i.id, i.title, i.author, i.url, i.source, i.saved, i.category FROM articles a JOIN items i ON i.id = a.item WHERE i.deleted IS NULL').iterate() as Iterable<any>) {
+        const base = (a.title || a.head || a.source || 'Text').replace(/[\\/:*?"<>|#^[\]\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Text'; let name = base; for (let k = 2; names.has(name.toLowerCase()); k++) name = `${base} ${k}`; names.add(name.toLowerCase());
+        const files = new Map(withMedia ? (held.all(a.id) as any[]).map((m) => [m.origin, `../../media/${m.hash.slice(0, 2)}/${filePath(m.hash, m.mime).split('/').pop()}`]) : []), md = a.md.replace(/(!\[(?:[^\]\\]|\\.)*\]\(|<img[^>]+src=")([^)\s"]+)/g, (x: string, pre: string, src: string) => { const f = files.get(src.replace(/&amp;/g, '&')); return f ? pre + f : x; });
+        const flows = (of.all(a.id) as any[]).map((c) => cur.get(c.current)).filter(Boolean) as string[], place = a.category ? cat.get(a.category) : ''; text(`---\ntitle: ${quoted(a.title || a.head)}\nsource: ${quoted(a.url ?? '')}\nauthor: ${quoted(a.author || a.by)}\nsaved: ${new Date(a.saved).toISOString().slice(0, 10)}\n${place ? `category: ${quoted(place)}\n` : ''}${flows.length ? `currents:\n${flows.map((c) => `  - ${quoted(c)}`).join('\n')}\n` : ''}---\n\n${md}\n`, `readable/articles/${name}.md`);
+      }
       const font = ownFont(user); if (font) zip.addBuffer(font, 'fonts/title.ttf', o);
       for (const m of files) { const p = filePath(m.hash, m.mime); zip.addFile(p, `media/${m.hash.slice(0, 2)}/${p.split('/').pop()}`, o); }
       const size = await new Promise<number>((r) => (zip.end as any)(undefined, (n: number) => r(n)));

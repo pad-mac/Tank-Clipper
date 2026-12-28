@@ -5,7 +5,7 @@ import { calm } from '../words.ts';
 import { described, nothing, para, str, type List } from './said.ts';
 import type { Shot } from './x.ts';
 
-export type Page = { url: string; title: string; text: string; site: string; author: string; images: Shot[]; kind: 'image' | 'link'; facts?: [string, string][]; lists?: List[]; told?: string[]; icons?: string[]; blocked?: boolean; why?: Why; how?: How };
+export type Page = { url: string; title: string; text: string; site: string; author: string; images: Shot[]; kind: 'image' | 'link'; facts?: [string, string][]; lists?: List[]; told?: string[]; icons?: string[]; blocked?: boolean; why?: Why; how?: How; raw?: string };
 /** refused: turned away. check: it wants to know whether a person is reading. busy: too many visits. down: the site has trouble. empty: a page without its content. */
 export type Why = 'refused' | 'check' | 'busy' | 'down' | 'empty';
 /** Who read the page: this server, the site's official way for other programs, Safari through the share menu, or the iPhone app. */
@@ -70,7 +70,8 @@ function parse(html: string, at: string, given = false): Page {
   const said = stale ? nothing() : described(d); if (stale) named = '';
   named = shorter(named, said, meta('og:site_name'));
   /* The same picture in another size is still the same picture: a123_10.jpg and a123_16.jpg. */
-  const same = (u: string) => { const x = new URL(u); return /_\d{1,2}\.\w+$/.test(x.pathname) && /bcbits\.com$/.test(x.host) ? x.pathname.replace(/_\d+\.\w+$/, '') : u; };
+  /* The same picture in two sizes is one picture. */
+  const same = (u: string) => { const x = new URL(u), w = /(^|\.)wikimedia\.org$/.test(x.host) && x.pathname.match(/\/([0-9a-f]\/[0-9a-f]{2}\/[^/]+)/); return w ? w[1] : /_\d{1,2}\.\w+$/.test(x.pathname) && /bcbits\.com$/.test(x.host) ? x.pathname.replace(/_\d+\.\w+$/, '') : u; };
   const seen = new Set<string>(), images: Shot[] = [], add = (src?: string | null, alt = '') => { if (!src || src.startsWith('data:')) return; let u: string; try { u = new URL(src, at).href; } catch { return; } if (!/^https?:/.test(u) || seen.has(same(u)) || /^profile (image|picture|photo)|avatar/i.test(alt) || /\.svg(\?|$)|sprite|avatar|\/icons?\/|logo|pixel|badge/i.test(u)) return; seen.add(same(u)); images.push({ kind: 'image', url: u, alt }); };
   if (!stale) { add(meta('og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src')); if (!images.length) said.images.forEach((x) => add(x)); }
   for (const i of d.querySelectorAll('main img, article img, figure img') as any) {
@@ -86,7 +87,9 @@ function parse(html: string, at: string, given = false): Page {
   const author = (stale ? '' : str(meta('author', 'article:author')).replace(/^https?:.*/, '')) || said.author.replace(/^contributors to .*/i, ''), when = !stale && !said.facts.some(([k]) => k !== 'By' && k !== 'Tags') ? meta('article:published_time') : '', wiki = /(^|\.)wikipedia\.org$/.test(site(at)), facts = said.facts.filter(([k]) => k !== 'By' && !(wiki && k === 'Published')); if (!wiki && Date.parse(when)) facts.unshift(['Published', new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })]);
   if (author) facts.unshift(['By', author]);
   const icons = iconsOf(d, at);
-  return { url: href, title: calm(title) || nameFrom(at) || site(at), text, site: site(at), author, images, kind: 'link', ...(facts.length && { facts }), ...(said.lists.length && { lists: said.lists }), told: [...lines, said.text].filter(Boolean), icons };
+  /* A wiki signs every title with its own name. */
+  const plain = /\bwiki(pedia|source|quote|voyage)\.org$/.test(new URL(at).host) ? title.replace(/\s+[-–—]\s+[^-–—]{4,24}$/, '') : title;
+  return { url: href, title: calm(plain) || nameFrom(at) || site(at), text, site: site(at), author, images, kind: 'link', ...(facts.length && { facts }), ...(said.lists.length && { lists: said.lists }), told: [...lines, said.text].filter(Boolean), icons };
 }
 /** "Name, by someone" and "Name | Site" are just "Name" when the page says so itself. */
 function shorter(title: string, said: { title: string; author: string }, name: string) {
@@ -112,10 +115,16 @@ async function visit(url: string, deep = 0): Promise<Page> {
   let html: string; try { html = new TextDecoder(charset).decode(raw); } catch { html = raw.toString('utf8'); }
   /* A player made for other pages names the page it belongs to. */
   const home = /^\/EmbeddedPlayer\//i.test(new URL(at).pathname) && html.match(/linkback&quot;:&quot;(https?:\/\/[^&"]+)/)?.[1]; if (home && deep < 1) return visit(home, deep + 1);
-  return parse(html, at);
+  return { ...parse(html, at), raw: html };
 }
+/* Safari sends what describes the page, and after it what stands on it, in a wrapping of its own. */
+const WRAP = '<template data-tank="article"';
+function unwrap(g: Given) { const i = g.html.indexOf(WRAP); if (i < 0) return { head: g.html, raw: g.how === 'phone' ? g.html : undefined }; const from = g.html.indexOf('>', i) + 1, end = g.html.lastIndexOf('</template>'), lang = g.html.match(/<html[^>]*\slang="?([\w-]+)/i)?.[1] ?? ''; return { head: g.html.slice(0, i), raw: `<html lang="${lang}"><head></head><body>${g.html.slice(from, end > from ? end : undefined)}</body></html>` }; }
 /** A page your own device had open. The server does not have to ask the site again. */
-export function handed(g: Given): Page { if (g.status === 429) return shut(g.url, 'busy'); if (g.status && g.status >= 400) return shut(g.url, g.status >= 500 ? 'down' : 'refused'); return parse(g.html, g.url, true); }
+export function handed(g: Given): Page { if (g.status === 429) return shut(g.url, 'busy'); if (g.status && g.status >= 400) return shut(g.url, g.status >= 500 ? 'down' : 'refused'); const { head, raw } = unwrap(g); return { ...parse(head, g.url, true), ...(raw && { raw }) }; }
+
+/** Players, shops for pictures and the like: there is no article to keep. */
+export const wordless = (url: string) => /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be|vimeo\.com|soundcloud\.com|spotify\.com|tiktok\.com|flickr\.com|flic\.kr|pinterest\.[a-z.]+|behance\.net|instagram\.com|bandcamp\.com|music\.apple\.com|(x|twitter)\.com)(\/|$)/i.test(url);
 
 export async function readPage(url: string, given?: Given): Promise<Page> {
   if (given) { let p: Page | undefined; try { p = handed(given); } catch { /* ask the site instead */ } if (p && !p.blocked) return { ...p, how: given.how }; if (given.how === 'phone') return { ...(p ?? shut(url, 'empty')), how: 'phone' }; }

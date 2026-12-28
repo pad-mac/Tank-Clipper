@@ -57,7 +57,8 @@ export async function syncOffline(force = false) {
   if (!home || syncing || offline) return; const any = home.categories.some((c) => c.rules.offline) || home.currents.some((c) => c.offline), at = Number(localStorage.getItem('tank.synced') ?? 0); if (!force && (!any || Date.now() - at < 3_600_000)) return;
   syncing = true;
   try {
-    const media: string[] = []; for (let o = 0, total = 1; o < total; o += 100) { const d = await api<{ total: number; items: any[] }>('GET', `/api/offline?offset=${o}`); total = d.total; await kept.put(d.items.map((i) => [`/api/items/${i.id}`, i])); for (const i of d.items) for (const m of i.media) if (m.ready && m.kind === 'image') media.push(m.id); }
+    const media: string[] = [], texts: { id: string; at: number }[] = []; for (let o = 0, total = 1; o < total; o += 100) { const d = await api<{ total: number; items: any[] }>('GET', `/api/offline?offset=${o}`); total = d.total; await kept.put(d.items.map((i) => [`/api/items/${i.id}`, i])); for (const i of d.items) if (i.article) texts.push({ id: i.id, at: i.article.at }); for (const i of d.items) for (const m of i.media) if (m.ready && m.kind === 'image') media.push(m.id); }
+    for (const k of texts) { const path = `/api/items/${k.id}/article`, was = await kept.get(path); const t = was?.at === k.at ? was : await api('GET', path); if (t !== was) await kept.put([[path, t]]); for (const m of t.pics ?? []) media.push(m.id); }
     for (const c of home.categories.filter((x) => x.rules.offline)) for (const p of ['', '&pics=1', '&pics=all']) await read(`/api/items?category=${c.id}${p}&limit=500`); for (const c of home.currents.filter((x) => x.offline)) for (const p of ['', '&pics=1', '&pics=all']) await read(`/api/items?current=${c.id}${p}&limit=500`);
     if (native) await ask('keep', { media });
     else if ('caches' in window) { const c = await caches.open('tank-keep'), want = new Set(media.flatMap((m) => [`/media/${m}?s=s`, `/media/${m}?s=m`])), have = new Set((await c.keys()).map((k) => { const u = new URL(k.url); return u.pathname + u.search; })); for (const k of have) if (!want.has(k)) await c.delete(k); for (const w of want) if (!have.has(w)) await c.add(w).catch(() => {}); }
@@ -69,5 +70,8 @@ export async function syncOffline(force = false) {
 export const n = (v: number) => v.toLocaleString('en-US');
 export const count = (v: number, one: string, many = one + 's') => `${n(v)} ${v === 1 ? one : many}`;
 export const day = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const names = new Intl.DisplayNames(['en'], { type: 'language' });
+/** A language by its name. */
+export const spoken = (code: string) => { try { return names.of(code) ?? code; } catch { return code; } };
 export const PRIORITY = ['High', 'Middle', 'Low', 'No'];
 export const bytes = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b > 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);

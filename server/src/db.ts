@@ -58,7 +58,10 @@ CREATE VIRTUAL TABLE search USING fts5(title, author, body, extra, tokenize = "u
   d.exec("CREATE TABLE reads (id INTEGER PRIMARY KEY, user TEXT NOT NULL, at INTEGER NOT NULL, url TEXT NOT NULL, how TEXT NOT NULL, result TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', ms INTEGER NOT NULL)");
   const put = d.prepare("UPDATE items SET title = ?, body = '', data = json_set(CASE WHEN json_valid(data) THEN data ELSE '{}' END, '$.blocked', json('true')) WHERE id = ?");
   for (const i of d.prepare("SELECT id, title, body, url, source, mine FROM items WHERE kind = 'link' AND url IS NOT NULL AND note = '' AND NOT EXISTS (SELECT 1 FROM media WHERE item = items.id AND hash IS NOT NULL)").all() as any[]) if (!i.mine.split(',').includes('title') && (isCheck(i.title, i.body, false) || (!i.body && hollow(i.title, '', i.url)))) put.run(nameFrom(i.url) || i.source, i.id);
-}];
+}, `
+/* The text of a page as Markdown, and the same laid out for reading. Its pictures are media with part 'text'. laid: which version of the layout made it. */
+CREATE TABLE articles (item TEXT PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE, md TEXT NOT NULL, html TEXT NOT NULL, laid INTEGER NOT NULL, words INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL);
+`];
 
 export function open(file: string) {
   const d = new Database(file);

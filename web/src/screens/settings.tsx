@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, ask, help, kept, native, server, type Prefs } from '../api.ts';
-import { bytes, count, day, dropHome, go, home, loadHome, n, oops, say, setPrefs, touch, useHome, useLoad } from '../state.ts';
+import { bytes, count, day, dropHome, go, home, loadHome, n, oops, say, setPrefs, spoken, touch, useHome, useLoad } from '../state.ts';
 import { versions } from '../news.tsx';
 import { Bar, Head, Ic, Se, Sheet, Site, Sure, Toggle, Trio } from '../ui.tsx';
 import { passkey, setSignedOut } from './door.tsx';
@@ -10,7 +10,7 @@ export function Settings() {
   const h = useHome(), dev = useLoad<{ sessions: { id: string; label: string; seen: number; here: boolean }[]; passkeys: { id: string; label: string; created: number }[] }>('/api/devices'), [sheet, setSheet] = useState<'' | 'pass' | 'out' | 'keys'>('');
   const out = async () => { await api('POST', '/api/logout').catch(() => {}); await kept.clear(); dropHome(); if (native) await ask('forget'); setSignedOut(); }, pk = !native && !!window.PublicKeyCredential;
   return <div class="screen"><div class="pad"><Bar to="/index" /><Se s={38} l={1.03} as="h1">Settings</Se>
-    <div class="box"><Next a="Appearance" b={{ dark: 'Dark', light: 'Light grey', system: 'System' }[h.prefs.tone]} href="#/look" /></div>
+    <div class="box"><Next a="Appearance" b={{ dark: 'Dark', light: 'Light grey', system: 'System' }[h.prefs.tone]} href="#/look" /><Next a="Languages" b={h.prefs.langs?.length ? `You read ${count(h.prefs.langs.length + 1, 'language')}` : 'All into English'} href="#/languages" /></div>
     <div class="col" style="gap:12px"><Head a="Your data" /><div class="box"><Next a="Export and restore" b={count(h.total, 'item')} href="#/export" /><Next a="Import" b="Raindrop, Eagle" href="#/import" /><Next a="Links and pages" b="What was read" href="#/reads" /><Next a="Trash" b={n(h.trash)} href="#/trash" /></div></div>
     <div class="col" style="gap:12px"><Head a="Signing in" /><div class="box"><Next a="Password" b="Change" on={() => setSheet('pass')} />{pk && <Next a="Face ID or passkey" b={dev.d?.passkeys.length ? count(dev.d.passkeys.length, 'key') : 'Off'} on={() => setSheet('keys')} />}{dev.d?.sessions.map((s) => <div class="line"><span class="col" style="gap:2px;min-width:0"><span class="cut">{s.label}</span><span class="tiny">{s.here ? 'This device' : `Last used ${day(s.seen)}`}</span></span>{!s.here && <button type="button" class="ghost" style="padding:0 14px" onClick={() => void api('DELETE', `/api/devices/${encodeURIComponent(s.id)}`).then(touch, oops)}>Sign out</button>}</div>)}<Next a="Sign out" on={() => setSheet('out')} /></div></div>
     <span class="tiny" style="line-height:1.5">{versions(h.version)}{native && server ? `, connected to ${server.replace(/^https?:\/\//, '')}` : ''}</span></div>
@@ -43,6 +43,16 @@ export function Look() {
     <div class="col" style="gap:12px"><Head a="Titles" /><div class="box">{FONTS.map(([k, l, s, f]) => <button type="button" class="line" style="justify-content:flex-start;gap:12px;height:60px" aria-pressed={p.font === k} onClick={() => void setPrefs({ font: k }).catch(oops)}><span class="tick o"><Ic n="check" s={16} w={2.4} /></span><span class="grow cut" style={`font-family:${f},serif;font-size:17px;line-height:22px`}>{l}</span><span class="k">{s}</span></button>)}<label class="line" style="justify-content:flex-start;gap:12px;height:60px;cursor:pointer"><span style="width:22px;flex:none"><Ic n="plus" /></span><b>{p.fontName ? 'Replace your font file' : 'Add a font file'}</b><input class="hide" type="file" accept=".otf,.ttf,.woff,.woff2" onChange={(e) => void file(e.currentTarget.files?.[0])} /></label></div>{err && <span class="k2">{err}</span>}</div>
     <div class="col" style="gap:12px"><Head a="Tone" /><Trio label="Tone" v={p.tone} set={(tone) => void setPrefs({ tone }).catch(oops)} of={[['dark', 'Dark'], ['light', 'Light grey'], ['system', 'System']]} /></div>
     <div class="col" style="gap:12px"><Head a="Bottom menu" /><div class="box"><Toggle a="Hide while scrolling" b="Scrolling back up brings it back" on={!!p.tuck} set={(tuck) => void setPrefs({ tuck }).catch(oops)} /></div></div></div></div>;
+}
+
+/* The ones X translates most often, in their order in English. */
+const TONGUES = 'ar bn bg ca zh hr cs da nl et fi fr de el gu he hi hu id it ja ko lv lt ms mr no fa pl pt pa ro ru sr sk sl es sv ta te th tr uk ur vi'.split(' ');
+/** Which languages you read yourself. English is what everything else becomes. */
+export function Languages() {
+  const mine = useHome().prefs.langs ?? [], [first] = useState(mine), all = [...new Set([...first, ...TONGUES.map((c) => [spoken(c), c]).sort(([a], [b]) => a.localeCompare(b)).map(([, c]) => c)])], flip = (c: string) => void setPrefs({ langs: mine.includes(c) ? mine.filter((x) => x !== c) : [...mine, c] }).then(touch, oops);
+  return <div class="screen"><div class="pad"><Bar to="/settings" /><div class="col" style="gap:8px"><Se s={38} l={1.05} as="h1">Languages</Se><span class="k2" style="line-height:1.45">Posts from X appear in English, in the translation X offers. Choose what you read yourself, and Tank leaves it as it was written.</span></div>
+    <div class="col" style="gap:12px"><Head a="Do not translate" b={count(mine.length + 1, 'language')} /><div class="tongues"><span class="opt set">English</span>{all.map((c) => <button type="button" class="opt" aria-pressed={mine.includes(c)} onClick={() => flip(c)}>{spoken(c)}</button>)}</div></div>
+    <p class="tiny" style="line-height:1.5">Both versions are kept. Posts you saved earlier get their translation when you choose Read again.</p></div></div>;
 }
 
 export function Export() {

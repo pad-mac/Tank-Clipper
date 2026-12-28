@@ -1,5 +1,6 @@
-/* Runs inside the page you share from Safari. Collects what describes it (title, summary, author, pictures, address) and nothing else:
-   no text you typed, no cookies, not the whole page. Tank reads the result on your own server. */
+/* Runs inside the page you share from Safari. Collects what describes it (title, summary, author, pictures, address) and, at the end,
+   what there is to read on it. No text you typed, no cookies. Tank only passes the reading part on to your own server when the server
+   could not open the page itself, so that its text can be kept all the same. */
 var TankPage = function () {};
 TankPage.prototype = {
   run: function (a) {
@@ -22,9 +23,21 @@ TankPage.prototype = {
       all = document.images; b.push('<main>');
       for (i = 0, n = 0; i < all.length && n < 12; i++) { e = all[i]; v = e.currentSrc || e.src; if (!/^https?:/.test(v) || e.naturalWidth < 300 || e.naturalHeight < 200 || (e.closest && e.closest('nav, header, footer, aside'))) continue; b.push('<img src="' + esc(v) + '" width="' + e.naturalWidth + '" alt="' + esc((e.alt || '').slice(0, 300)) + '">'); n++; }
       b.push('</main>');
-      out.html = '<html><head><title>' + esc(document.title) + '</title>' + h.join('') + '</head><body>' + b.join('') + '</body></html>';
+      var read = '';
+      try { if (!/(^|\.)(x|twitter|youtube|instagram|tiktok|spotify|soundcloud)\.com$/.test(location.hostname)) read = this.text(); } catch (x) { /* Then without it. */ }
+      out.html = '<html lang="' + esc(document.documentElement.lang) + '"><head><title>' + esc(document.title) + '</title>' + h.join('') + '</head><body>' + b.join('') + '</body></html>' + read;
     } catch (x) { /* The address alone is enough to save the link. */ }
     a.completionFunction(out);
+  },
+  /* A lifeless copy of the page: nothing in it loads or runs, and only what carries meaning stays. */
+  text: function () {
+    var c = document.implementation.createHTMLDocument('').importNode(document.body, true), i, j, e, t, all = c.querySelectorAll('script, style, noscript, iframe, object, embed, video, audio, canvas, form, input, textarea, select, button, dialog, template, [contenteditable]:not([contenteditable="false"]), svg');
+    for (i = 0; i < all.length; i++) if (all[i].parentNode) { e = all[i]; if (e.nodeName === 'FORM') while (e.firstChild) e.parentNode.insertBefore(e.firstChild, e); e.parentNode.removeChild(e); }
+    var keep = /^(id|class|href|src|srcset|alt|width|height|colspan|rowspan|start|lang|dir|role|type|datetime|display|alttext|encoding|scope|data-(src|srcset|original|lazy-src|file-width|mw))$/;
+    all = c.querySelectorAll('*');
+    for (i = 0; i < all.length; i++) { e = all[i]; t = e.getAttribute('style'); if (t && /display:\s*none/.test(t) && !e.closest('.mwe-math-element')) t = 'display:none'; else t = null; for (j = e.attributes.length - 1; j >= 0; j--) { var n = e.attributes[j].name, v = e.attributes[j].value; if (!keep.test(n) || (n === 'data-mw' && e.nodeName.toLowerCase() !== 'math') || /^data:/.test(v)) e.removeAttribute(n); } if (t) e.setAttribute('style', t); }
+    t = c.innerHTML.replace(/<!--[\s\S]*?-->/g, ''); if (!/<pre/i.test(t)) t = t.replace(/\s{2,}/g, ' ');
+    return t.length > 2000000 ? '' : '<template data-tank="article" data-words="' + (c.textContent.match(/\S+/g) || []).length + '">' + t + '</template>';
   }
 };
 var ExtensionPreprocessingJS = new TankPage();

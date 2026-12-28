@@ -5,15 +5,17 @@ export type Field = { key: string; name: string; type: 'text' | 'person' | 'numb
 export type Rules = { layout: 'covers' | 'images' | 'list' | 'mixed' | 'stream'; split?: boolean; ocr?: boolean; lookup?: boolean; videos?: boolean; offline?: boolean };
 export type Category = { id: string; name: string; type: string; fields: Field[]; rules: Rules; count: number; cover: string | null; latest: string };
 export type Current = { id: string; name: string; offline: boolean; count: number; first: number; last: number; acts: number[] };
-export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; fontName: string; tuck?: boolean };
+export type Prefs = { tone: 'dark' | 'light' | 'system'; font: 'selectric' | 'source' | 'own'; fontName: string; tuck?: boolean; langs?: string[] };
 export type Home = { categories: Category[]; currents: Current[]; prefs: Prefs; total: number; trash: number; older?: number; version: string };
-export type XQuote = { name: string; handle: string; text: string; url: string; media?: string[] };
+/** The English version X offers, beside the original. */
+export type Told = { text: string; from: string };
+export type XQuote = { tr?: Told; name: string; handle: string; text: string; url: string; media?: string[] };
 export type XCard = { url: string; title: string; domain: string; video?: boolean; media?: string; read?: boolean };
-export type XPost = { id: string; text: string; at: number; likes: number; media?: string[]; video?: boolean; quote?: XQuote; card?: XCard };
+export type XPost = { tr?: Told; lang?: string; id: string; text: string; at: number; likes: number; media?: string[]; video?: boolean; quote?: XQuote; card?: XCard };
 export type Clip = { url: string; w?: number; h?: number };
 export type List = { name: string; rows: string[][]; steps?: boolean };
-export type Detail = Omit<Card, 'media'> & { updated: number; body: string; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null; words: string | null })[]; page: boolean; busy: boolean; more?: boolean; guess?: boolean; lines: string[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; replies?: number; many?: number; at?: number; posts?: XPost[]; comments?: { id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number; media?: string[]; quote?: XQuote; card?: XCard }[]; media?: string[]; facts?: [string, string][]; lists?: List[]; clips?: Record<string, Clip>; blocked?: boolean; why?: string } };
-export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; replies?: number; has?: { name: string; n: number }[]; blocked?: boolean; why?: string; mends?: boolean; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
+export type Detail = Omit<Card, 'media'> & { updated: number; body: string; note: string; fields: Record<string, { v: string; src: string }>; media: (Pic & { ready: boolean; palette: string[]; mime: string | null; bytes: number | null; words: string | null })[]; page: boolean; busy: boolean; more?: boolean; guess?: boolean; own?: string; clip?: boolean; article?: { words: number; at: number } | null; keeping?: boolean; reading?: number | null; lines: string[]; linked: Card[]; books: Card[]; mentions: Card[]; writer?: string; data: { handle?: string; likes?: number; reposts?: number; replies?: number; many?: number; at?: number; posts?: XPost[]; plain?: boolean; comments?: { tr?: Told; lang?: string; id: string; name: string; handle: string; text: string; likes: number; reply?: string; pics?: number; media?: string[]; quote?: XQuote; card?: XCard }[]; media?: string[]; facts?: [string, string][]; lists?: List[]; clips?: Record<string, Clip>; blocked?: boolean; why?: string } };
+export type Preview = { id: string; url: string; kind: string; title: string; author: string; text: string; source: string; posts: number; comments: number; replies?: number; has?: { name: string; n: number }[]; blocked?: boolean; why?: string; mends?: boolean; foreign?: string; plain?: boolean; clip?: boolean; kept?: boolean; shots: { kind: string; src: string; alt: string }[]; category: string | null; currents: string[]; existing: { id: string; deleted: boolean } | null };
 
 type Shared = { url?: string; page?: string; text?: string; files?: { name: string; type: string; path: string }[] };
 type Bridge = { postMessage: (m: unknown) => Promise<any> };
@@ -71,6 +73,17 @@ export async function phone(url: string): Promise<Page | null> {
   if (!native) return null; const r = await ask<{ url: string; html: string; status: number }>('fetch', { url }).catch(() => null); if (!r) return null;
   const d = new DOMParser().parseFromString(r.html, 'text/html'); for (const x of d.querySelectorAll('script:not([type="application/ld+json"]), style, svg, iframe, template, link:not([rel=canonical], [rel~=icon], [rel^=apple-touch-icon])')) x.remove();
   return { url: r.url, status: r.status, how: 'phone', html: d.documentElement.outerHTML.slice(0, 1_500_000) };
+}
+/** The text of a page, as it was kept. */
+export type Article = { id: string; html: string; md: string; words: number; author: string; lang: string; at: number };
+/** Safari hands over a copy of the whole page behind what describes it. That part is large and only sent when the server got less. */
+const COPY = /<template data-tank="article" data-words="(\d+)">/;
+export const copied = (p?: Page) => Number(p?.html.match(COPY)?.[1] ?? 0);
+export const brief = (p?: Page): Page | undefined => { const at = p?.html.search(COPY) ?? -1; return p && at >= 0 ? { ...p, html: p.html.slice(0, at) } : p; };
+/** Keeps the text of an entry: the server first, then this iPhone. */
+export async function keepText(id: string, url: string) {
+  type R = { kept: boolean; why?: string; item: Detail }; const a = await api<R>('POST', `/api/items/${id}/article`); if (a.kept) return a;
+  const page = await phone(url); return page ? await api<R>('POST', `/api/items/${id}/article`, { page }) : a;
 }
 /** Reads the page of an entry again: the server first, then this iPhone. */
 export async function again(id: string, url: string | null) {

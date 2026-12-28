@@ -34,6 +34,16 @@ https://github.com/pad-mac/tank-clipper/releases/latest/download/sidestore.json
 
 Or open `Tank.ipa` from the [latest release](https://github.com/pad-mac/tank-clipper/releases/latest) with SideStore. Tank counts as two apps there, itself and its share menu. Enter your server address and password once. In the share menu, scroll the row of apps to the end, tap More and add Tank to your favourites.
 
+## Keeping the text of a page
+
+**Full text** in the share menu keeps the whole article behind a link on your server, as Markdown with its pictures. It says how long the reading takes, and is not shown where there is nothing to read, like a post on X or a video. Open the entry and tap **Full text** to read it; the menu there copies it as Markdown. For something you saved earlier, choose **Keep the full text** in its menu.
+
+Wikipedia articles stay whole: the box of facts, tables, galleries, formulas and notes. For other pages two readers work side by side ([Defuddle](https://github.com/kepano/defuddle), made for the Obsidian clipper, and Mozilla's [Readability](https://github.com/mozilla/readability)) and the fuller text wins. An export holds every text as a Markdown file with its pictures, ready for Obsidian.
+
+## Other languages
+
+Posts from X in another language get the English translation X itself offers, and so do the ten most liked comments. Both texts are kept and can be searched; a tap on **Translated from …** shows the other one. Settings, **Languages** says what you read yourself and want left alone. Tank translates nothing on its own: where X has no translation, the text stays as it is.
+
 ## Handling many at once
 
 Hold an entry and choose **Select**, or use the round check at the top of a category, a current or the search. Then tap entries, or sweep sideways over them. The bar at the bottom changes the category, currents and priority of all of them, copies their links or moves them to the trash, and every change can be undone right after.
@@ -58,7 +68,9 @@ For a regular copy, add a line like this to root's crontab and fetch the file fr
 - Tank reads pages under its own name and does not pretend to be a browser. Where a site offers an official address for other programs (YouTube, Vimeo, SoundCloud, Spotify, TikTok, Reddit, Flickr, Pinterest, Behance, The New York Times, The Met), it uses that too.
 - Some sites turn servers away. **Sharing from Safari** still works, because the share menu takes title, summary, artist and pictures from the page you have open. For links from other apps the iPhone tries by itself, also for older entries while Tank is open. **Read again** in an entry's menu keeps its place, notes and dates.
 - Settings, **Links and pages** shows how reading the last links went. `tank check <link>` shows what your server gets to see.
-- **Read words in pictures** is a rule per category, off by default. It runs on your server with [Tesseract](https://github.com/naptha/tesseract.js) (English and German), one picture after another, after saving. Clear print works well, drawn lettering does not. For books, a title is only taken when Open Library knows a book by that name and author, or when it stands out clearly.
+- **Read text in pictures** in an entry's menu reads all its pictures and puts what they say below them, line by line. **Read words in pictures** is the same as a rule per category, off by default. Both run on your server with [Tesseract](https://github.com/naptha/tesseract.js), some seconds per picture. It knows English, German, French, Spanish, Italian, Portuguese, Turkish and Russian, and follows the language of the post and those in Settings, **Languages**. Clear print works well, drawn lettering does not.
+- Where someone described a picture on X, that description is kept and shown below it.
+- For books, a title from a cover is only taken when Open Library knows a book by that name and author, or when it stands out clearly.
 - Recipes, track lists, release dates, prices and the like come from the description most sites put into their pages for search engines ([schema.org](https://schema.org)). One reader for all of them, no rules per site and no AI. A page without that description stays title, text and pictures.
 - Links under a post on X get a small card. For that your server opens the linked page once. Videos you do not save play straight from X while they exist there.
 - Small site icons are fetched by your server from the sites themselves and kept there.

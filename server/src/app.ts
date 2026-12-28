@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { ahead, article, dropText, keepLater, keepNow, mayHave } from './articles.ts';
 import * as auth from './auth.ts';
 import { makeExport, restore } from './backup.ts';
 import { DATA, dirs, VERSION, WEB } from './config.ts';
@@ -13,7 +14,7 @@ import { keepFont, ownFont } from './fonts.ts';
 import { icon } from './icons.ts';
 import * as imp from './imports.ts';
 import * as it from './items.ts';
-import { MOST } from './sources/x.ts';
+import { MOST, tongue } from './sources/x.ts';
 import { download, filePath, intake, mediaRow, setMedia, SIZES, thumb } from './media.ts';
 import type { Given } from './sources/web.ts';
 import './work.ts';
@@ -22,7 +23,9 @@ const { Bad } = it;
 const num = (v: unknown, or: number, max = 1e9) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(max, Math.floor(n)) : or; };
 const now = (v: unknown) => { const n = Number(v), t = Date.now(); return Number.isFinite(n) && Math.abs(n - t) < 26 * 3_600_000 ? n : t; };
 const named = (v: unknown) => { const n = String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 80); if (!n) throw new Bad('Give it a name'); return n; };
-const PREFS: Record<string, (v: any) => boolean> = { tone: (v) => ['dark', 'light', 'system'].includes(v), font: (v) => ['selectric', 'source', 'own'].includes(v), size: (v) => typeof v === 'number' && v >= 80 && v <= 120, fontName: (v) => typeof v === 'string' && v.length < 120, tuck: (v) => typeof v === 'boolean' };
+const PREFS: Record<string, (v: any) => boolean> = { tone: (v) => ['dark', 'light', 'system'].includes(v), font: (v) => ['selectric', 'source', 'own'].includes(v), size: (v) => typeof v === 'number' && v >= 80 && v <= 120, fontName: (v) => typeof v === 'string' && v.length < 120, tuck: (v) => typeof v === 'boolean',
+  /* Languages you read yourself, so they are never translated. */
+  langs: (v) => Array.isArray(v) && v.length <= 60 && v.every((l) => typeof l === 'string' && l !== 'en' && tongue(l) === l) };
 
 /** A page that Safari or the iPhone app read, for a link this server was asked about. */
 const given = (g: any): Given | undefined => { if (!g || typeof g.html !== 'string' || !['safari', 'phone'].includes(g.how) || !URL.canParse(String(g.url)) || !/^https?:/.test(g.url)) return undefined; const s = Number(g.status); return { url: String(g.url).slice(0, 4000), html: g.html.slice(0, 4_000_000), how: g.how, ...(s >= 100 && s < 600 && { status: s }) }; };
@@ -52,7 +55,7 @@ export async function build() {
   app.get('/api/devices', async (q) => { const w = auth.who(q); return { sessions: all('SELECT token id, label, created, seen FROM sessions WHERE user = ? ORDER BY seen DESC', w.user).map((s) => ({ ...s, here: s.id === w.session })), passkeys: all('SELECT id, label, created FROM passkeys WHERE user = ? ORDER BY created', w.user) }; });
   app.delete('/api/devices/:id', async (q) => { const u = me(q); run('DELETE FROM sessions WHERE token = ? AND user = ?', p(q), u); run('DELETE FROM passkeys WHERE id = ? AND user = ?', p(q), u); return {}; });
 
-  const prefs = (u: string) => ({ tone: 'dark', font: 'selectric', size: 100, fontName: '', ...Object.fromEntries(all("SELECT key, value FROM settings WHERE user = ? AND key NOT LIKE 'secret.%'", u).map((s) => [s.key, json(s.value, null)])) });
+  const prefs = (u: string) => ({ tone: 'dark', font: 'selectric', size: 100, fontName: '', langs: [], ...Object.fromEntries(all("SELECT key, value FROM settings WHERE user = ? AND key NOT LIKE 'secret.%'", u).map((s) => [s.key, json(s.value, null)])) });
   app.get('/api/home', async (q) => { const u = me(q); return { categories: it.categories(u), currents: it.currents(u), prefs: prefs(u), total: get<{ c: number }>('SELECT count(*) c FROM items WHERE user = ? AND deleted IS NULL', u)!.c, trash: get<{ c: number }>('SELECT count(*) c FROM items WHERE user = ? AND deleted IS NOT NULL', u)!.c, older: it.older(u), version: VERSION }; });
   app.patch('/api/prefs', async (q) => { const u = me(q); for (const [k, v] of Object.entries(body(q))) if (PREFS[k]?.(v)) run('INSERT OR REPLACE INTO settings (user, key, value) VALUES (?,?,?)', u, k, JSON.stringify(v)); return prefs(u); });
   app.post('/api/font', async (q) => { const u = me(q), f = await q.file({ limits: { fileSize: 20_000_000 } }); if (!f) throw new Bad('Choose a font file'); await keepFont(u, await f.toBuffer()); const name = f.filename.replace(/\.[^.]+$/, '').slice(0, 100); for (const [k, v] of [['fontName', name], ['font', 'own']]) run('INSERT OR REPLACE INTO settings (user, key, value) VALUES (?,?,?)', u, k, JSON.stringify(v)); return prefs(u); });
@@ -64,15 +67,17 @@ export async function build() {
     const u = me(q), url = it.cleanUrl(String(body(q).url ?? '')); const known = it.existing(u, it.dedupeOf(url));
     let d: it.Draft; try { d = await it.draft(u, url, given(body(q).page)); } catch (e: any) { if (e instanceof Bad) throw e; throw new Bad(e?.message && !/fetch failed|abort|ENOTFOUND|EAI/i.test(e.message) ? e.message : 'That page could not be reached. You can still save the link.', 502); }
     const old = known ?? it.existing(u, d.dedupe), extra = old && it.cards([old])[0], site = d.source;
-    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, replies: d.data.replies ?? 0, has: (d.data.lists ?? []).map((l: any) => ({ name: l.name, n: l.rows.filter((r: string[]) => !r[0].startsWith('# ')).length })), blocked: !!d.data.blocked, why: d.data.blocked ? it.why(d.data.why, site) : undefined, mends: !!old && !d.data.blocked && it.lacking(old), shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
+    return { id: d.id, url: d.url, kind: d.kind, title: d.title, author: d.author, text: d.body.slice(0, 600), source: d.source, posts: d.data.posts?.length ?? 0, comments: d.data.comments?.length ?? 0, replies: d.data.replies ?? 0, has: (d.data.lists ?? []).map((l: any) => ({ name: l.name, n: l.rows.filter((r: string[]) => !r[0].startsWith('# ')).length })), blocked: !!d.data.blocked, why: d.data.blocked ? it.why(d.data.why, site) : undefined, foreign: d.kind === 'post' && it.untold(u, d.data).posts.length ? it.spokenIn({ posts: it.untold(u, d.data).posts }) : undefined, plain: old && json<any>(old.data, {}).plain ? true : undefined, clip: d.kind === 'link' && mayHave(d.url), kept: !!old && !!get('SELECT 1 FROM articles WHERE item = ?', old.id), mends: !!old && !d.data.blocked && it.lacking(old), shots: d.shots.map((s) => ({ kind: s.kind, src: s.poster ?? s.url, alt: s.alt ?? '' })), category: extra?.category ?? it.suggest(u, d), currents: extra?.currents ?? [], existing: extra ? { id: extra.id, deleted: !!extra.deleted } : null };
   });
+  /* How much there is to read behind the link. Asked once the preview is on screen. */
+  app.post('/api/preview/:id/article', async (q) => { me(q); return ahead(p(q), given(body(q).page)); });
   app.post('/api/uploads', async (q) => {
     me(q); const out: any[] = [];
     for await (const f of q.files()) { const kind = f.mimetype.startsWith('video/') ? 'video' : 'image'; let file; try { file = await intake(f.file, kind, f.mimetype); } catch (e: any) { throw new Bad(e?.message?.includes('too large') ? 'That file is too large' : `${f.filename} is not a picture or video Tank can keep`); } const u = id(); it.uploads.set(u, { file, kind, name: f.filename.replace(/\.[^.]+$/, ''), at: Date.now() }); out.push({ id: u, kind, w: file.w, h: file.h, name: f.filename }); }
     if (!out.length) throw new Bad('Choose a file'); return { files: out };
   });
   app.get('/api/uploads/:id', async (q, r) => { me(q); const f = it.uploads.get(p(q)); if (!f) throw new Bad('Not found', 404); return r.type(f.file.mime).send(createReadStream(filePath(f.file.hash, f.file.mime))); });
-  app.post('/api/items', async (q) => { const b = body(q), g = !b.draft && b.url ? given(b.page) : undefined; return it.save(me(q), { url: b.url, draft: b.draft ?? (g && it.quick(me(q), String(b.url), g)), text: b.text, title: b.title, uploads: Array.isArray(b.uploads) ? b.uploads.slice(0, 60) : undefined, images: Array.isArray(b.images) ? b.images.map(Number) : undefined, category: b.category, currents: Array.isArray(b.currents) ? b.currents : [], priority: b.priority, split: !!b.split, many: many(b.comments) }); });
+  app.post('/api/items', async (q) => { const b = body(q), u = me(q), page = given(b.page), g = !b.draft && b.url ? page : undefined, draft = b.draft ?? (g && it.quick(u, String(b.url), g)), r = it.save(u, { url: b.url, draft, text: b.text, title: b.title, uploads: Array.isArray(b.uploads) ? b.uploads.slice(0, 60) : undefined, images: Array.isArray(b.images) ? b.images.map(Number) : undefined, category: b.category, currents: Array.isArray(b.currents) ? b.currents : [], priority: b.priority, split: !!b.split, many: many(b.comments), plain: b.plain === true }); if (b.article === true) keepLater(u, r.id, draft, page); return r; });
 
   // ---------- reading
   app.get('/api/surface', async (q) => { const o = qs(q); return it.surface(me(q), now(o.now), num(o.since, Date.now() - 86_400_000, 1e15), num(o.offset, 0), num(o.limit, 60, 200)); });
@@ -91,6 +96,13 @@ export async function build() {
   app.post('/api/items/:id/split', async (q) => ({ books: it.split(me(q), p(q)) }));
   app.post('/api/items/:id/reread', async (q) => { const u = me(q), g = given(body(q).page), r = await it.reread(u, p(q), g, !!g && body(q).quiet === true); if (g && !r.read) it.tried(u, p(q), 'help'); return { ...r, item: it.detail(u, p(q)) }; });
   app.post('/api/items/:id/comments', async (q) => { const u = me(q), n = many(body(q).many); if (n) it.askMore(u, p(q), n); return it.detail(u, p(q)); });
+  /* The words in all pictures of an entry, and the text of the page behind it. */
+  app.post('/api/items/:id/words', async (q) => { const u = me(q); it.askWords(u, p(q)); return it.detail(u, p(q)); });
+  app.get('/api/items/:id/article', async (q) => article(me(q), p(q)));
+  app.post('/api/items/:id/article', async (q) => { const u = me(q), r = await keepNow(u, p(q), given(body(q).page)); return { ...r, item: it.detail(u, p(q)) }; });
+  app.delete('/api/items/:id/article', async (q) => { const u = me(q); dropText(u, p(q)); return it.detail(u, p(q)); });
+  /* A thread stays in its own language, or not. */
+  app.post('/api/items/:id/plain', async (q) => { const u = me(q); it.speak(u, p(q), body(q).plain === true); return it.detail(u, p(q)); });
   app.get('/api/items/:id/photos', async (q) => ({ photos: await it.offered(me(q), p(q)) }));
   app.post('/api/items/:id/photo', async (q) => { const u = me(q), b = body(q); await it.face(u, p(q), { ...(typeof b.media === 'string' && { media: b.media }), ...(typeof b.upload === 'string' && { upload: b.upload }), ...(typeof b.src === 'string' && { src: b.src }) }); return it.detail(u, p(q)); });
   /* Your own devices may be let in where this server is not. They ask what is missing and bring it here. */
