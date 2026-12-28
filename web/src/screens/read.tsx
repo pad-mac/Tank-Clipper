@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, ask, buzz, keepText, native, type Article, type Detail, type Pic } from '../api.ts';
 import { visit } from '../held.tsx';
-import { back, n, oops, say, touch, useHome, useLoad } from '../state.ts';
+import { back, minutes, n, oops, say, touch, useHome, useLoad } from '../state.ts';
 import { Bar, Circ, Menu, Se, Sheet, Site, useSoft, useSpot } from '../ui.tsx';
 import { Viewer } from '../viewer.tsx';
 
-export const minutes = (words: number) => `${Math.max(1, Math.round(words / 230))} min`;
 /** Reads the text behind an entry and keeps it. */
 export const keep = (id: string, url: string, done: (d: Detail) => void, then?: () => void) => { say('Reading the whole page'); keepText(id, url).then((r) => { done(r.item); touch(); buzz(r.kept ? 'success' : 'warning'); say(r.kept ? 'Full text kept' : r.why ?? 'There is no text to keep', r.kept && then ? { label: 'Read', go: then } : undefined); }, oops); };
 

@@ -69,6 +69,8 @@ export async function syncOffline(force = false) {
 // ---------- words
 export const n = (v: number) => v.toLocaleString('en-US');
 export const count = (v: number, one: string, many = one + 's') => `${n(v)} ${v === 1 ? one : many}`;
+/** How long it takes to read that many words. */
+export const minutes = (words: number) => { const m = Math.max(1, Math.round(words / 230)); return m < 90 ? `${m} min` : `${Math.round(m / 30) / 2} h`; };
 export const day = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const names = new Intl.DisplayNames(['en'], { type: 'language' });
 /** A language by its name. */

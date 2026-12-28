@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, brief, buzz, copied, native, phone, read, shared, small, upload, type Detail, type Page, type Preview } from '../api.ts';
-import { count, go, home, n, oops, PRIORITY, say, spoken, touch, useHome } from '../state.ts';
+import { count, go, home, minutes, n, oops, PRIORITY, say, spoken, touch, useHome } from '../state.ts';
 import { Circ, Ic, Se, Sheet, Site } from '../ui.tsx';
 
 /** Opens the picker for something that is already saved. */
@@ -47,7 +47,7 @@ export function Picker({ title, source, shots, loading, start, saving, save, clo
     shots.length > 1 && <Opt key="pics" on={whole} label={whole ? 'Leave out all images' : 'Take all images'} set={(v) => setOff(v ? new Set() : new Set(shots.map((_, i) => i)))}>{whole ? count(shots.length, 'image') : `${picked.length || 'None'} of ${count(shots.length, 'image')}`}</Opt>,
     replies > 20 && <button key="said" type="button" class="opt set" data-more aria-expanded="false" onClick={() => setMore('said')}>{many === 'all' ? `${n(Math.min(1500, replies))} comments` : `${many} comments`}</button>,
     foreign && <Opt key="tr" on={translate} set={setTr}>Translate {spoken(foreign)}</Opt>,
-    readable && <Opt key="text" on={text} set={setText}>Full text{!!words && <i>{Math.max(1, Math.round(words / 230))} min</i>}</Opt>,
+    readable && <Opt key="text" on={text} set={setText}>Full text{!!words && <i>{minutes(words)}</i>}</Opt>,
   ].filter(Boolean), brisk = !!note && note.length < 60;
   return <Sheet close={close} full>
     <div class="row" style="gap:12px;flex:none;padding-bottom:4px"><div class="col grow" style="gap:4px"><Se s={19} l={1.21} as="h1"><span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">{title}</span></Se>{source && <span class="k"><Site s={source.split(', ')[0]}>{source.slice(source.split(', ')[0].length)}</Site></span>}{brisk && <span class="k calm" style="line-height:1.35">{note}</span>}</div><Circ n="close" label="Close" on={close} /></div>

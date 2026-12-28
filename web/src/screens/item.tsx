@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { again as reread, api, ask, buzz, native, pic, small, upload, type Card, type Clip, type Detail, type Told, type XCard, type XPost, type XQuote } from '../api.ts';
 import { group, openMenu, pictures, visit } from '../held.tsx';
-import { back, category, count, current, day, go, home, n, oops, PRIORITY, say, spoken, touch, useHome, useLoad } from '../state.ts';
+import { back, category, count, current, day, go, home, minutes, n, oops, PRIORITY, say, spoken, touch, useHome, useLoad } from '../state.ts';
 import { Avatar, Bar, Circ, Cover, Head, Ic, Img, Menu, Piece, Se, Sheet, Site, useSoft } from '../ui.tsx';
 import { Video, Viewer } from '../viewer.tsx';
 import { edit } from './picker.tsx';
-import { keep, minutes } from './read.tsx';
+import { keep } from './read.tsx';
 
 const linked = (t: string) => t.split(/(https?:\/\/[^\s]+)/g).map((x, i) => (i % 2 ? <a href={x} style="color:var(--ink);text-decoration:underline;text-decoration-color:var(--strong);text-underline-offset:3px" onClick={(e) => { e.preventDefault(); visit(x); }}>{x.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)}</a> : x));
 
