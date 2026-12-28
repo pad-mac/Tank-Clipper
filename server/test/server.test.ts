@@ -189,6 +189,17 @@ test('search finds words, accents, comments and notes', async () => {
   await call('PATCH', `/api/items/${post}`, { note: 'ask Mira about this' }); assert.equal(await q('mira'), 1);
   await call('PATCH', `/api/items/${post}`, { deleted: true }); assert.equal(await q('mira'), 0); assert.equal((await call('GET', '/api/trash')).json.items.length, 1); await call('PATCH', `/api/items/${post}`, { deleted: false }); assert.equal(await q('mira'), 1);
 });
+test('many entries change at once, and it can be undone', async () => {
+  const mine: string[] = []; for (const t of ['one of many', 'two of many', 'three of many']) mine.push((await call('POST', '/api/items', { text: t, priority: 1 })).json.id);
+  const all = (await call('GET', '/api/items?q=many&ids=1')).json; assert.deepEqual([...all.ids].sort(), [...mine].sort()); assert.equal(all.items.length, 0);
+  const cur = (await call('POST', '/api/currents', { name: 'Many' })).json.id, r = (await call('POST', '/api/items/many', { ids: [...mine, 'unknown'], category: cats.Images, add: [cur], priority: 3 })).json; assert.equal(r.count, 3);
+  const at = async (i: number) => (await call('GET', `/api/items/${mine[i]}`)).json; let a = await at(1); assert.equal(a.category, cats.Images); assert.deepEqual(a.currents, [cur]); assert.equal(a.priority, 3);
+  await call('POST', '/api/items/many/undo', { undo: r.undo }); a = await at(1); assert.equal(a.category, null); assert.deepEqual(a.currents, []); assert.equal(a.priority, 1); assert.equal((await call('POST', '/api/items/many/undo', { undo: r.undo })).code, 410);
+  const t = (await call('POST', '/api/items/many', { ids: mine, deleted: true })).json; assert.equal((await call('GET', '/api/items?q=many')).json.total, 0); await call('POST', '/api/items/many/undo', { undo: t.undo }); assert.equal((await call('GET', '/api/items?q=many')).json.total, 3);
+  assert.equal((await call('POST', '/api/items/many', { ids: mine, category: 'nope' })).code, 400); assert.equal((await at(0)).category, null); assert.equal((await call('POST', '/api/items/many', { ids: [] })).code, 400);
+  assert.deepEqual((await call('POST', '/api/items/links', { ids: [post, ...mine, 'unknown'] })).json.urls, ['https://x.com/ada/status/100']);
+  await call('POST', '/api/items/many', { ids: mine, deleted: true }); await call('DELETE', '/api/trash'); await call('DELETE', `/api/currents/${cur}`);
+});
 test('what you typed is never overwritten by a lookup', async () => {
   const b = (await call('GET', `/api/items/${post}`)).json.linked[0].id; await call('PATCH', `/api/items/${b}`, { fields: { author: 'Mine', year: '' } }); I.fill(b, 'Open Library', { author: 'Theirs', year: 1999 });
   const f = (await call('GET', `/api/items/${b}`)).json.fields; assert.deepEqual(f, { author: { v: 'Mine', src: 'You' }, year: { v: '1999', src: 'Open Library' } });

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { api, ask, buzz, known, native, pic, read, warm, type Card } from './api.ts';
 import { edit } from './screens/picker.tsx';
 import { category, current, home, oops, PRIORITY, say, touch } from './state.ts';
+import { picks, start } from './select.ts';
 import { Ic, Over } from './ui.tsx';
 
 /** What opens when you hold something: the real iOS menu in the app, the same choices in a small box in a browser. */
@@ -25,20 +26,20 @@ function change(i: Card, p: { category?: string | null; currents?: string[]; pri
   const was = Object.fromEntries(Object.keys(p).map((k) => [k, k === 'deleted' ? !!i.deleted : i[k as keyof Card]])), put = (x: object) => api('PATCH', `/api/items/${i.id}`, x).then(() => { touch(); });
   put(p).then(() => { buzz(p.deleted ? 'warning' : 'success'); say(text, { label: 'Undo', go: () => void put(was).then(() => say('Undone'), oops) }); }, oops);
 }
-export function entry(i: Card): Omit<Held, 'box'> {
+export function entry(i: Card, among = false): Omit<Held, 'box'> {
   const h = home!, cur = [...h.currents].sort((a, b) => Number(i.currents.includes(b.id)) - Number(i.currents.includes(a.id)) || b.last - a.last).slice(0, 30), more = group({ id: 'edit', label: 'Find or create', icon: 'magnifyingglass' }), x = i.source === 'x.com';
   const menu = i.deleted ? [{ id: 'back', label: 'Put back', icon: 'arrow.uturn.backward' }] : [
     group({ label: 'Category', sub: category(i.category)?.name ?? 'None yet', icon: 'rectangle.grid.1x2', items: [...h.categories.map((c) => ({ id: `c:${c.id}`, label: c.name, on: c.id === i.category })), more] },
       { label: 'Currents', sub: i.currents.map((c) => current(c)?.name).filter(Boolean).join(', ') || 'None', icon: 'water.waves', items: [...cur.map((c) => ({ id: `u:${c.id}`, label: c.name, on: i.currents.includes(c.id) })), more] },
       { label: 'Priority', sub: PRIORITY[i.priority], icon: 'arrow.up.and.down', items: PRIORITY.map((p, k) => ({ id: `p:${k}`, label: p, on: k === i.priority })) }),
-    group({ id: 'raise', label: 'Bring to Surface', icon: 'arrow.up.to.line' }, !!i.url && { id: 'open', label: x ? 'Open on X' : 'Open source page', icon: 'safari' }, !!i.url && { id: 'copy', label: 'Copy link', icon: 'link' }, (i.url || i.text || i.media.length) && { id: 'share', label: 'Share', icon: 'square.and.arrow.up' }),
+    group({ id: 'raise', label: 'Bring to Surface', icon: 'arrow.up.to.line' }, !!i.url && { id: 'open', label: x ? 'Open on X' : 'Open source page', icon: 'safari' }, !!i.url && { id: 'copy', label: 'Copy link', icon: 'link' }, (i.url || i.text || i.media.length) && { id: 'share', label: 'Share', icon: 'square.and.arrow.up' }, among && { id: 'pick', label: 'Select', icon: 'checkmark.circle' }),
     group({ id: 'trash', label: 'Move to trash', icon: 'trash', bad: true })];
   const run = (id: string) => {
     const [k, v] = [id.slice(0, 2), id.slice(2)];
     if (k === 'c:') { const off = v === i.category; change(i, { category: off ? null : v }, off ? 'Taken out of its category' : `Moved to ${category(v)?.name}`); }
     else if (k === 'u:') { const off = i.currents.includes(v), n = current(v)?.name; change(i, { currents: off ? i.currents.filter((c) => c !== v) : [...i.currents, v] }, off ? `Taken out of ${n}` : `Added to ${n}`); }
     else if (k === 'p:') { if (Number(v) !== i.priority) change(i, { priority: Number(v) }, `Priority is ${PRIORITY[Number(v)]}`); }
-    else if (id === 'edit') edit(i.id); else if (id === 'open') visit(i.url!); else if (id === 'copy') copy(i.url!);
+    else if (id === 'edit') edit(i.id); else if (id === 'pick') start(i.id); else if (id === 'open') visit(i.url!); else if (id === 'copy') copy(i.url!);
     else if (id === 'share') void share(i.url ? { url: i.url } : i.media.length && i.kind !== 'text' ? { media: i.media[0].id } : { text: i.text });
     else if (id === 'raise') void api('POST', `/api/items/${i.id}/raise`).then(() => { touch(); buzz('success'); say('Back on Surface'); }, oops);
     else if (id === 'trash') change(i, { deleted: true }, 'Moved to the trash'); else if (id === 'back') change(i, { deleted: false }, 'Put back');
@@ -47,9 +48,9 @@ export function entry(i: Card): Omit<Held, 'box'> {
 }
 const picture = (id: string): Omit<Held, 'box'> => { const on = pictures.on; return { menu: [group(on?.face && { id: 'face', label: 'Change photo', icon: 'person.crop.rectangle' }, { id: 'share', label: 'Share picture', icon: 'square.and.arrow.up' }), on && group({ id: 'many', label: 'Choose several', icon: 'checkmark.circle' }, { id: 'remove', label: 'Remove picture', icon: 'trash', bad: true })].filter((x): x is Choice => !!x), run: (k) => (k === 'face' ? on?.face?.() : k === 'share' ? void share({ media: id }) : k === 'many' ? on?.choose(id) : on?.remove(id)) }; };
 function find(t: EventTarget | null): Held | null {
-  const el = t as HTMLElement | null; if (!el?.closest || !home || el.closest('[role=dialog], button.ghost')) return null;
+  const el = t as HTMLElement | null; if (!el?.closest || !home || picks.on || el.closest('[role=dialog], button.ghost')) return null;
   const p = el.closest<HTMLElement>('[data-pic]'); if (p) return { box: p, ...picture(p.dataset.pic!) };
-  const a = el.closest<HTMLElement>('a[href^="#/i/"]'), i = a && known.get(a.getAttribute('href')!.slice(4).split('?')[0]); return i ? { box: a.closest<HTMLElement>('.bub') ?? a, ...entry(i) } : null;
+  const a = el.closest<HTMLElement>('a[href^="#/i/"]'), i = a && known.get(a.getAttribute('href')!.slice(4).split('?')[0]); return i ? { box: a.closest<HTMLElement>('.bub') ?? a, ...entry(i, !a.closest('.entry')) } : null;
 }
 
 // ---------- holding
@@ -63,7 +64,7 @@ function place(h: Held) {
 }
 let last: Held | null = null; const lift = (on: boolean) => last?.box.classList.toggle('held', on);
 addEventListener('touchstart', (e) => {
-  swallow = false; lift(false); drop(); if (e.touches.length !== 1) return; const h = find(e.target); if (!h) return; now = last = h; from = [e.touches[0].clientX, e.touches[0].clientY];
+  swallow = false; loose(); lift(false); drop(); if (e.touches.length !== 1) return; const h = find(e.target); if (!h) return; now = last = h; from = [e.touches[0].clientX, e.touches[0].clientY];
   /* What you are about to open is already on its way. */
   const open = h.box.closest('[data-pic]') ? '' : (e.target as HTMLElement).closest('a[href^="#/i/"]')?.getAttribute('href')?.slice(4).split('?')[0]; if (open && !early && !warm.has(`/api/items/${open}`) && !h.box.closest('.wall')) { early = true; void read(`/api/items/${open}`).catch(() => {}).finally(() => { early = false; }); }
   if (native) void ask('press', { ...place(h), menu: h.menu }).catch(() => {}); else timer = window.setTimeout(() => { if (now !== h) return; swallow = true; buzz('light'); show(h, ...(from as [number, number])); }, 480);
@@ -73,7 +74,10 @@ for (const k of ['touchend', 'touchcancel']) addEventListener(k, drop, { passive
 /* The finger that held something does not also open it. */
 addEventListener('click', (e) => { if (!swallow) return; swallow = false; e.preventDefault(); e.stopPropagation(); }, true);
 if (!native) addEventListener('contextmenu', (e) => { const h = find(e.target); if (!h) return; e.preventDefault(); if (swallow) return; clearTimeout(timer); if ((e as PointerEvent).pointerType === 'touch') swallow = true; show(h, e.clientX, e.clientY); });
-Object.assign(window, { tankHeld: (stage: number) => { swallow = stage > 0; lift(stage === 2); }, tankChose: (id: string) => last?.run(id) });
+/* When the menu closes, the picture travels back. The real thing appears just before it lands, so there are never two of them, nor none. Touch the page or scroll before that, and it is there at once and the picture lets go. */
+let landing = 0; const landed = () => { clearTimeout(landing); landing = 0; last?.box.classList.remove('lands'); }, loose = () => { if (!landing) return; landed(); requestAnimationFrame(() => requestAnimationFrame(() => void ask('loose').catch(() => {}))); };
+if (native) document.addEventListener('scroll', loose, { capture: true, passive: true });
+Object.assign(window, { tankHeld: (stage: number) => { const was = last?.box.classList.contains('held'); swallow = stage > 0; landed(); if (!stage && was) { last!.box.classList.add('lands'); landing = window.setTimeout(landed, 480); } lift(stage === 2); }, tankChose: (id: string) => last?.run(id) });
 
 /** The menu behind a button. */
 export async function openMenu(el: HTMLElement, menu: Choice[], run: (id: string) => void) {

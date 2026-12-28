@@ -5,7 +5,7 @@ final class Clock: ObservableObject { @Published var hidden = false }
 final class MainHost: Host, UITabBarDelegate {
     let clock = Clock()
     private let places = UITabBar(), ways = ["surface", "categories", "currents", "search", "add"]
-    private var parts: [UIView] = [], at = "", shown = false, sunk = false
+    private var parts: [UIView] = [], at = "", shown = false, sunk = false, last = (way: "", at: 0.0)
     override var carries: Bool { true }
     override func quiet(_ on: Bool) { clock.hidden = on }
     override func leave(_ u: URL) { UIApplication.shared.open(u) }
@@ -30,8 +30,8 @@ final class MainHost: Host, UITabBarDelegate {
         }
         for p in parts { p.alpha = 0; p.isHidden = true }
     }
-    /// The bar of iOS 26 can be felt by itself. A tick of ours would be the second one.
-    private func touched(_ way: String) { if #available(iOS 26, *), way != "add" { } else { felt() }; tell("window.tankBar && tankBar('\(way)')") }
+    /// One tick for each tap. The bar of iOS 26 can report the same tap twice, which felt like two and also sent the page to its beginning.
+    private func touched(_ way: String) { let t = CACurrentMediaTime(), again = way == last.way && t - last.at < 0.5; last = (way, t); if again { return }; felt(); tell("window.tankBar && tankBar('\(way)')") }
     func tabBar(_ bar: UITabBar, didSelect i: UITabBarItem) { touched(ways[i.tag]); if i.tag == 4 { mark() } }
     private func mark() { places.selectedItem = ways.firstIndex(of: at).flatMap { places.items?[$0] } }
     /// Below the edge of the screen while you read on. Whoever has the screen read out keeps it.

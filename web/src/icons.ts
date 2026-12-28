@@ -1,5 +1,29 @@
 /** Every icon is scaled and shifted so its ink sits in the optical middle of the box: [scale, dx, dy, path]. */
 export const ICONS = {
+ "gavel": [
+  1.06,
+  -10.78,
+  -11.69,
+  "<g transform=\"rotate(-45 9.75 8.75)\"><path d=\"M6.15 6.15h7.2M6.15 11.35h7.2M6.15 4.35v8.8M13.35 4.35v8.8M9.75 11.35v8.8\"/></g><path d=\"M3.75 20.25h9\"/>"
+ ],
+ "trash": [
+  1.0,
+  -12,
+  -12,
+  "<path d=\"M4.75 7h14.5M9.5 7V5.5A1.5 1.5 0 0 1 11 4h2a1.5 1.5 0 0 1 1.5 1.5V7M6.5 7l.7 11.12a2 2 0 0 0 2 1.88h5.6a2 2 0 0 0 2-1.88L17.5 7M10.25 11v5M13.75 11v5\"/>"
+ ],
+ "select": [
+  1.0,
+  -12,
+  -12,
+  "<circle cx=\"12\" cy=\"12\" r=\"8.25\"/><path d=\"m8.4 12.3 2.5 2.5 4.7-5.3\"/>"
+ ],
+ "priority": [
+  1.0,
+  -12,
+  -12,
+  "<circle cx=\"12\" cy=\"8\" r=\"3\"/><path d=\"M4.5 16h15\"/>"
+ ],
  "back": [
   1.0,
   -11.25,

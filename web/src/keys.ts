@@ -2,11 +2,11 @@ import { native } from './api.ts';
 /** The keyboard. It lies over the page and never moves it: only a sheet rises with it, and only a covered field scrolls into view.
     The iPhone app says beforehand how much will be covered and how long that takes. A browser only shows it afterwards. */
 const root = document.documentElement; let high = 0;
-const field = () => { const el = document.activeElement as HTMLElement | null; return el?.matches('textarea, input:not([type=file], [type=checkbox], [type=range])') ? (el as HTMLInputElement | HTMLTextAreaElement) : null; };
+const field = () => { const el = document.activeElement as HTMLElement | null; return el?.matches('textarea, input:not([type=file], [type=checkbox], [type=range]), [contenteditable=plaintext-only]') ? (el as HTMLInputElement | HTMLTextAreaElement) : null; };
 export const typing = () => high > 0;
 /** Keeps the field you type in above the keyboard. */
 function clear(smooth: boolean) {
-  const el = field(), s = el?.closest<HTMLElement>('.screen'); if (!el || !s || !high) return; const r = (el.closest('label') ?? el).getBoundingClientRect(), end = el.selectionEnd === el.value.length, over = r.bottom + 16 - (innerHeight - high);
+  const el = field(), s = el?.closest<HTMLElement>('.screen'); if (!el || !s || !high) return; const r = (el.closest('label') ?? el).getBoundingClientRect(), end = el.selectionEnd === (el.value?.length ?? el.selectionEnd), over = r.bottom + 16 - (innerHeight - high);
   if (over > 0) s.scrollBy({ top: end && !smooth ? over : Math.min(over, Math.max(0, r.top - 72)), behavior: smooth ? 'smooth' : 'auto' });
 }
 let roomy: HTMLElement | null = null;
@@ -27,6 +27,6 @@ addEventListener('touchmove', (e) => {
   const el = field(); if (!from || !el || e.touches.length !== 1) return; const x = Math.abs(e.touches[0].clientX - from.x), y = e.touches[0].clientY - from.y; if (Math.abs(y) < x * 1.4) return;
   if (from.inside ? y > 34 && e.timeStamp - from.t < 420 && el.scrollTop <= 0 : y > 14 || (y < -14 && el.tagName === 'INPUT')) { from = null; el.blur(); }
 }, { passive: true, capture: true });
-addEventListener('click', (e) => { const el = field(), t = e.target as HTMLElement; if (el && high && !t.closest('input, textarea, label, button, a, [role=menu]') && !t.classList.contains('veil')) el.blur(); }, { capture: true });
+addEventListener('click', (e) => { const el = field(), t = e.target as HTMLElement; if (el && high && !t.closest('input, textarea, label, button, a, [role=menu], [contenteditable=plaintext-only]') && !t.classList.contains('veil')) el.blur(); }, { capture: true });
 /** A tap beside a sheet first puts the keyboard away when something is written. */
-export const calmed = () => { const el = field(); if (!el || !high || !el.value.trim()) return false; el.blur(); return true; };
+export const calmed = () => { const el = field(); if (!el || !high || !(el.value ?? el.textContent ?? '').trim()) return false; el.blur(); return true; };

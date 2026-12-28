@@ -346,6 +346,24 @@ export function emptyTrash(user?: string, everything = false) {
 
 // ---------- reading
 type Shown = { id: string; w: number | null; h: number | null; kind: string; alt: string };
+type Was = { id: string; category: string | null; kind: string; priority: number; deleted: number | null; surfaced: number; currents: string[] };
+const changes = new Map<string, { user: string; at: number; rows: Was[] }>();
+/** The same change for many entries at once: all of them or none. How they were before is kept for a few minutes, so it can be undone. */
+export function updateMany(user: string, ids: string[], p: { category?: string | null; add?: string[]; drop?: string[]; priority?: number; deleted?: boolean; raise?: boolean }) {
+  const rows: Was[] = [], only: Patch = { ...(p.category !== undefined && { category: p.category }), ...(p.priority !== undefined && { priority: p.priority }), ...(p.deleted !== undefined && { deleted: p.deleted }) };
+  tx(() => {
+    for (const item of new Set(ids)) {
+      const i = get<Item>('SELECT * FROM items WHERE id = ? AND user = ?', item, user); if (!i) continue; const currents = all<{ current: string }>('SELECT current FROM item_currents WHERE item = ?', item).map((r) => r.current);
+      rows.push({ id: item, category: i.category, kind: i.kind, priority: i.priority, deleted: i.deleted, surfaced: i.surfaced, currents }); if (p.raise) raise(i);
+      const next = [...new Set([...currents, ...(p.add ?? [])])].filter((c) => !p.drop?.includes(c)); if (Object.keys(only).length || p.add?.length || p.drop?.length) update(user, item, { ...only, ...((p.add?.length || p.drop?.length) && { currents: next }) });
+    }
+  });
+  const undo = id(); for (const [k, v] of changes) if (v.at < Date.now() - 540_000 || changes.size > 20) changes.delete(k); changes.set(undo, { user, at: Date.now(), rows }); return { count: rows.length, undo };
+}
+export function undoMany(user: string, undo: string) {
+  const c = changes.get(undo); if (!c || c.user !== user || c.at < Date.now() - 540_000) throw new Bad('That was too long ago', 410); changes.delete(undo);
+  tx(() => { for (const w of c.rows) { run('UPDATE items SET category = (SELECT id FROM categories WHERE id = ?), kind = ?, priority = ?, deleted = ?, surfaced = ?, updated = ? WHERE id = ? AND user = ?', w.category, w.kind, w.priority, w.deleted, w.surfaced, Date.now(), w.id, user); setCurrents(user, w.id, w.currents); index(w.id); } }); return { count: c.rows.length };
+}
 export function cards(rows: Item[], every = false) {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id), q = ids.map(() => '?').join(',');
@@ -376,13 +394,14 @@ export function depth(user: string, now: number, key: string, offset: number, li
   return cards(all<Item>(`SELECT * FROM items WHERE ${sunk} AND ${w} ORDER BY saved DESC, n DESC LIMIT ? OFFSET ?`, ...a, limit, offset));
 }
 export const phrase = (q: string) => (q.normalize('NFC').match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 12).map((w) => `"${w}"*`).join(' ');
-export function find(user: string, q: string, o: { category?: string; current?: string; pics?: boolean; every?: boolean; offset?: number; limit?: number }) {
+export function find(user: string, q: string, o: { category?: string; current?: string; pics?: boolean; every?: boolean; ids?: boolean; offset?: number; limit?: number }) {
   const f = phrase(q), a: unknown[] = [user]; let w = 'i.user = ? AND i.deleted IS NULL';
   if (o.category === 'none') w += ' AND i.category IS NULL'; else if (o.category) { w += ' AND i.category = ?'; a.push(o.category); }
   if (o.current) { w += ' AND i.id IN (SELECT item FROM item_currents WHERE current = ?)'; a.push(o.current); }
   if (o.pics) w += " AND EXISTS (SELECT 1 FROM media m WHERE m.item = i.id AND m.kind = 'image' AND m.part = '')";
-  if (q.trim() && !f) return { items: [], total: 0 };
+  if (q.trim() && !f) return { items: [], ids: [], total: 0 };
   const from = f ? 'search s JOIN items i ON i.n = s.rowid' : 'items i'; if (f) { w += ' AND search MATCH ?'; a.push(f); }
+  if (o.ids) { const ids = all<{ id: string }>(`SELECT i.id FROM ${from} WHERE ${w}`, ...a).map((r) => r.id); return { ids, items: [], total: ids.length }; }
   return { total: get<{ c: number }>(`SELECT count(*) c FROM ${from} WHERE ${w}`, ...a)!.c, ...(o.every && { pictures: get<{ c: number }>(`SELECT count(*) c FROM media m WHERE m.kind = 'image' AND m.part = '' AND m.item IN (SELECT i.id FROM ${from} WHERE ${w})`, ...a)!.c }), items: cards(all<Item>(`SELECT i.* FROM ${from} WHERE ${w} ORDER BY ${f ? 'bm25(search, 8, 6, 2, 1), ' : ''}i.saved DESC, i.n DESC LIMIT ? OFFSET ?`, ...a, o.limit ?? 60, o.offset ?? 0), o.every) };
 }
 export function detail(user: string, item: string) {

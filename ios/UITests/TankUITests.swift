@@ -47,8 +47,7 @@ final class TankUITests: XCTestCase {
         let trash = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Move to trash'")).firstMatch; XCTAssertTrue(trash.waitForExistence(timeout: 5)); XCTAssertTrue(trash.isHittable, "The end of the menu is covered")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit'")).firstMatch.tap(); wait(2); shot("6-edit"); let save = app.buttons["Save"].firstMatch; for _ in 0..<4 where !save.isHittable { app.swipeUp(); wait(1) }; XCTAssertTrue(save.isHittable, "Save is covered"); shot("6-edit-end"); save.tap(); wait(2); XCTAssertFalse(save.exists, "Save did nothing")
         XCTAssertTrue(app.buttons["Categories"].firstMatch.waitForExistence(timeout: 10), "The page stays hidden from VoiceOver after a menu")
-        app.buttons["Categories"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(2); /* iOS calls a button that stays pressed a switch. */
-        let images = app.switches["Images"].firstMatch; XCTAssertTrue(images.waitForExistence(timeout: 10)); images.tap(); wait(3); shot("6-images"); XCTAssertEqual(images.value as? String, "1", "The image layout did not open")
+        app.buttons["Categories"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(2); look("Images", app); wait(3); shot("6-images")
         app.buttons["Add"].firstMatch.tap(); wait(2); shot("7-add")
         let box = app.textViews["A link or some words"].firstMatch; if box.waitForExistence(timeout: 5) { type("Typed on the phone", into: box, of: app); app.buttons["Continue"].firstMatch.tap(); wait(2); shot("8-picker"); let find = app.textFields["Find or create a category or current"].firstMatch; type("im", into: find, of: app); wait(1); shot("9-find") }
         app.terminate(); app.launch(); XCTAssertTrue(app.staticTexts["Surface"].firstMatch.waitForExistence(timeout: 30), "The sign-in was not remembered")
@@ -102,10 +101,25 @@ final class TankUITests: XCTestCase {
         let app = XCUIApplication(); app.launch(); let here = app.buttons["Surface"].firstMatch, index = app.buttons["Categories"].firstMatch, find = app.buttons["Search"].firstMatch, add = app.buttons["Add"].firstMatch
         XCTAssertTrue(index.waitForExistence(timeout: 60), "The bar did not appear"); wait(3); shot("70-bar"); for b in [here, index, find, add] { print("BUTTONS", b.label, b.frame, b.isHittable, b.isSelected) }
         app.swipeUp(); wait(1); shot("71-over-pictures"); index.tap(); wait(2); shot("72-index"); XCTAssertTrue(app.staticTexts["Currents"].firstMatch.exists)
-        app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(3); shot("73-current"); app.switches["Stream"].firstMatch.tap(); wait(3); shot("74-stream")
+        app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(3); shot("73-current"); look("Stream", app); wait(3); shot("74-stream")
         find.tap(); wait(3); shot("75-search"); if app.keyboards.firstMatch.exists { print("BUTTONS keyboard", app.keyboards.firstMatch.frame); app.typeText("\n"); wait(2) } /* The keyboard lies over the bar. */
         here.tap(); wait(2); XCTAssertTrue(here.isSelected, "Surface did not open"); add.tap(); let close = app.buttons["Close"].firstMatch; XCTAssertTrue(close.waitForExistence(timeout: 10), "Add did not open"); wait(1); shot("76-add"); XCTAssertFalse(index.exists && index.isHittable, "The bar lies over the sheet")
         close.tap(); wait(2); XCTAssertTrue(index.isHittable, "The bar did not come back"); shot("77-back")
+    }
+    /// Chooses a layout in the menu behind the view button.
+    private func look(_ name: String, _ app: XCUIApplication, _ picture: String? = nil) { let view = app.buttons["View"].firstMatch; XCTAssertTrue(view.waitForExistence(timeout: 10)); view.tap(); let way = app.buttons[name].firstMatch; XCTAssertTrue(way.waitForExistence(timeout: 10), "The view menu did not open"); wait(1); if let picture { shot(picture) }; way.tap() }
+    /// Glass, native menus, and what happens around holding an entry and swiping back.
+    func test8Look() {
+        let app = XCUIApplication(); app.launch(); let index = app.buttons["Categories"].firstMatch, middle = { (x: Double, y: Double) in app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)) }; XCTAssertTrue(index.waitForExistence(timeout: 60)); wait(3)
+        /* The menu of a card opens and closes, then the page scrolls on at once. */
+        let trash = app.buttons["Move to trash"].firstMatch
+        for n in 0..<2 { middle(0.27, 0.62).press(forDuration: 1.2); XCTAssertTrue(trash.waitForExistence(timeout: 5), "No menu"); wait(1); shot("80-held-\(n)"); middle(0.5, 0.04).tap(); if n == 1 { middle(0.5, 0.6).press(forDuration: 0.02, thenDragTo: middle(0.5, 0.35)) }; wait(1.5); shot("81-after-\(n)") }
+        index.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Images'")).firstMatch.tap(); wait(3); look("Images", app, "82-view"); wait(2)
+        app.buttons["Select"].firstMatch.tap(); wait(1); middle(0.2, 0.45).tap(); middle(0.75, 0.45).tap(); wait(1); shot("83-selected"); app.buttons["Category"].firstMatch.tap(); wait(1); shot("84-category"); middle(0.5, 0.25).tap(); wait(1); app.buttons["Done"].firstMatch.tap(); wait(1)
+        middle(0.3, 0.45).tap(); wait(2); shot("85-picture"); app.buttons["More"].firstMatch.tap(); wait(1); shot("86-more"); middle(0.5, 0.45).tap(); wait(1)
+        let name = app.links.matching(NSPredicate(format: "label BEGINSWITH 'Open '")).firstMatch; XCTAssertTrue(name.waitForExistence(timeout: 5)); name.press(forDuration: 0.9); wait(1); shot("87-words"); middle(0.5, 0.3).tap(); wait(1); name.tap(); wait(2); shot("88-entry")
+        middle(0.005, 0.5).press(forDuration: 0.05, thenDragTo: middle(0.6, 0.5), withVelocity: .slow, thenHoldForDuration: 0.8); wait(2); shot("89-back"); XCTAssertTrue(app.buttons["Close"].firstMatch.waitForExistence(timeout: 5), "Going back did not lead to the picture"); app.buttons["Close"].firstMatch.tap(); wait(1)
+        app.buttons["Currents"].firstMatch.tap(); wait(2); app.links.matching(NSPredicate(format: "label BEGINSWITH 'Glass and light'")).firstMatch.tap(); wait(2); app.buttons["More"].firstMatch.tap(); wait(1); shot("90-current")
     }
     /// Who read a page last, and how it went.
     private func last(_ path: String) -> String {

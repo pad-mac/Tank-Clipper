@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { buzz, pic, type Card, type Pic } from './api.ts';
-import { group, openMenu } from './held.tsx';
+import { group, type Choice } from './held.tsx';
+import { onPicks, picks } from './select.ts';
 import { pin, pinned } from './state.ts';
-import { had, Circ } from './ui.tsx';
+import { had } from './ui.tsx';
 import { Viewer, type Shown } from './viewer.tsx';
 
 /** Pictures edge to edge, each in its own shape. Pinch to make them larger or smaller: they move to their new places instead of being drawn anew.
@@ -10,7 +11,7 @@ import { Viewer, type Shown } from './viewer.tsx';
 type Cell = { i: Card; m: Pic; r: number };
 type Plan = { x: Float32Array; y: Float32Array; w: Float32Array; h: Float32Array; high: number };
 type Way = 'adaptive' | 'waterfall';
-type El = { a: HTMLAnchorElement; img: HTMLImageElement; w: number; h: number; at: string; big: boolean };
+type El = { a: HTMLAnchorElement; img: HTMLImageElement; i: string; mark?: HTMLElement; w: number; h: number; at: string; big: boolean };
 const GAP = 2, OVER = 700, LAST = 5, USUAL = 3, MOVE = 380;
 /* Six steps, from many small ones to one across the full width: how tall a row may be at most on an iPhone, and how many columns stand side by side. */
 const TALL = [65, 87, 110, 139, 196, 402], LANES = [6, 5, 4, 3, 2, 1];
@@ -126,10 +127,13 @@ class Pictures {
   }
   private el(k: number): El {
     const c = this.cells[k], id = c.m.id; let e = this.els.get(id); if (e) return e; const a = document.createElement('a'), img = document.createElement('img'), s = pic(id, 's'), m = pic(id), src = had.has(m) ? m : s;
-    a.href = `#/i/${c.i.id}${c.m === c.i.media[0] ? '' : `?at=${id}`}`; a.dataset.m = id; a.draggable = false; a.setAttribute('aria-label', c.i.title || c.i.author || 'Saved picture'); img.alt = c.m.alt || c.i.title; e = { a, img, w: 0, h: 0, at: '', big: src === m };
+    a.href = `#/i/${c.i.id}${c.m === c.i.media[0] ? '' : `?at=${id}`}`; a.dataset.m = id; a.draggable = false; a.setAttribute('aria-label', c.i.title || c.i.author || 'Saved picture'); img.alt = c.m.alt || c.i.title; e = { a, img, i: c.i.id, w: 0, h: 0, at: '', big: src === m };
     if (had.has(src)) { img.decoding = 'sync'; img.className = 'on at-once'; } else { img.decoding = 'async'; img.onload = () => { had.add(src); img.className = 'on'; }; } img.src = src; a.append(img); if (c.i.video && c.m === c.i.media[0]) { const p = document.createElement('span'); p.className = 'play'; a.append(p); }
-    if (id === this.hidden) a.style.opacity = '0'; this.els.set(id, e); this.box.append(a); return e;
+    if (id === this.hidden) a.style.opacity = '0'; this.els.set(id, e); if (picks.on) this.ticked(e); this.box.append(a); return e;
   }
+  /** Shows which entries are selected. All pictures of an entry go together. */
+  mark() { for (const e of this.els.values()) this.ticked(e); }
+  private ticked(e: El) { const yes = picks.on && picks.ids.has(e.i); if (yes === !!e.mark) return; if (!yes) { e.mark!.remove(); e.mark = undefined; return; } const m = (e.mark = document.createElement('span')); m.className = 'mark'; m.setAttribute('role', 'img'); m.setAttribute('aria-label', 'Selected'); m.innerHTML = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 12.5 4 4 8-9"/></svg>'; e.a.append(m); }
   /** A small picture that became large gets its better version, once that is complete. */
   private sharpen(e: El, id: string, w: number) { if (e.big || w * Math.min(3, devicePixelRatio || 1) <= 480) return; e.big = true; const src = pic(id), i = new Image(); i.src = src; i.decode().then(() => { had.add(src); e.img.onload = null; e.img.decoding = 'sync'; e.img.className = 'on at-once'; e.img.src = src; }, () => {}); }
   /** Says where a picture is, and brings it into view if asked to. Its place stays empty while it is shown large. */
@@ -138,19 +142,16 @@ class Pictures {
 }
 
 let open: Pictures | null = null;
-/** How the pictures are shown, behind one button. */
-export const Ways = ({ every, set }: { every: boolean; set: (v: boolean) => void }) => <Circ n="view" label="How pictures are shown" at={(el) => {
-  const way = open?.way ?? kept().way;
-  void openMenu(el, [{ ...group({ id: 'out', label: 'Zoom out', icon: 'minus.magnifyingglass', stay: true }, { id: 'in', label: 'Zoom in', icon: 'plus.magnifyingglass', stay: true }), side: true },
-    group({ id: 'adaptive', label: 'Adaptive', icon: 'rectangle.3.group', on: way === 'adaptive' }, { id: 'waterfall', label: 'Waterfall', icon: 'rectangle.split.3x1', on: way === 'waterfall' }),
-    group({ id: 'grouped', label: 'One picture each', icon: 'square.stack', on: !every }, { id: 'all', label: 'All pictures', icon: 'square.grid.3x3', on: every })],
-  (id) => { if (id === 'out' || id === 'in') open?.step(id === 'in' ? 1 : -1); else if (id === 'adaptive' || id === 'waterfall') open?.arrange(id); else set(id === 'all'); buzz('select'); });
-}} />;
+/** What the view menu offers on top while you look at pictures only. */
+export const wallMenu = (every: boolean): Choice[] => { const way = open?.way ?? kept().way; return [{ ...group({ id: 'out', label: 'Zoom out', icon: 'minus.magnifyingglass', stay: true }, { id: 'in', label: 'Zoom in', icon: 'plus.magnifyingglass', stay: true }), side: true },
+  group({ id: 'adaptive', label: 'Adaptive', icon: 'rectangle.3.group', on: way === 'adaptive' }, { id: 'waterfall', label: 'Waterfall', icon: 'rectangle.split.3x1', on: way === 'waterfall' }),
+  group({ id: 'grouped', label: 'One picture each', icon: 'square.stack', on: !every }, { id: 'all', label: 'All pictures', icon: 'square.grid.3x3', on: every })]; };
+export const wallChose = (id: string, set: (every: boolean) => void) => { if (id === 'out' || id === 'in') open?.step(id === 'in' ? 1 : -1); else if (id === 'adaptive' || id === 'waterfall') open?.arrange(id); else set(id === 'all'); };
 
 export function Wall({ items, every, more }: { items: Card[]; every: boolean; more?: () => void }) {
   const ref = useRef<HTMLDivElement>(null), wall = useRef<Pictures | null>(null), cells = useMemo(() => cellsOf(items, every), [items, every]), [shown, show] = useState(() => pinned<string>('pic') ?? ''), again = useRef(shown), there = useRef(false); if (shown && !there.current) there.current = cells.some((c) => c.m.id === shown);
   useLayoutEffect(() => { const el = ref.current!, page = el.closest<HTMLElement>('.screen')!, w = new Pictures(el, page, page.querySelector<HTMLElement>('.pad.top'), (k) => show(w.cells[k].m.id)); wall.current = open = w; return () => { w.stop(); if (open === w) open = null; }; }, []);
-  useLayoutEffect(() => wall.current!.set(cells), [cells]);
+  useLayoutEffect(() => wall.current!.set(cells), [cells]); useEffect(() => { const f = () => wall.current?.mark(); f(); return onPicks(f); }, []);
   const list = useMemo<Shown[]>(() => cells.map(({ i, m }) => ({ m, i, video: i.video && m === i.media[0] })), [cells]);
   useEffect(() => { if (shown && there.current && !cells.length) show(''); }, [cells]);
   /* Opening the entry of a picture and going back leads to that picture again. */

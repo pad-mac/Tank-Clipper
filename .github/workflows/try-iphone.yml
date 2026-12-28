@@ -49,7 +49,7 @@ jobs:
           # A slow Mac may list no simulators at first: find the phone, start it, and wait until it is up.
           for n in $(seq 20); do D=$(xcrun simctl list devices available -j | jq -r --arg v "iOS-${V/./-}" --arg p "$P" '.devices | to_entries[] | select(.key | endswith($v)) | .value[] | select(.name == $p) | .udid' | head -1); [ -n "$D" ] && break; sleep 6; done
           echo "phone $D"; [ -n "$D" ] || { xcrun simctl list; exit 1; }; xcrun simctl boot "$D"; xcrun simctl bootstatus "$D" | tail -1
-          set +e; xcodebuild test $O -project Tank.xcodeproj -scheme Tank -destination "platform=iOS Simulator,id=$D" -destination-timeout 180 -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?
+          set +e; (xcrun simctl io "$D" recordVideo --codec h264 --force /tmp/film.mp4 > /tmp/film.log 2>&1 & echo $! > /tmp/film.pid); xcodebuild test $O -project Tank.xcodeproj -scheme Tank -destination "platform=iOS Simulator,id=$D" -destination-timeout 180 -derivedDataPath build -resultBundlePath out.xcresult CODE_SIGNING_ALLOWED=YES > /tmp/test.log 2>&1; R=$?; kill -INT $(cat /tmp/film.pid); sleep 5
           grep -E "error:|passed|failed|\*\* TEST|^BUTTONS|^CELLS|^PICKER" /tmp/test.log | cut -c1-3000 | head -40; grep -E '^SERVER' /tmp/test.log
           echo SHUT; cat /tmp/shut.log; curl -s 127.0.0.1:8099/api/reads -H "authorization: Bearer $(cat /tmp/t)" | head -c 3000; echo
           grep -vE '/media/|OPTIONS' /tmp/server.log | cut -c1-260 | tail -120; ls -t ~/Library/Logs/DiagnosticReports | head; for f in $(ls -t ~/Library/Logs/DiagnosticReports/*{node,Tank}* 2>/dev/null | head -2); do head -c 6000 "$f"; done
@@ -64,4 +64,5 @@ jobs:
           path: |
             ios/shots
             /tmp/test.log
+            /tmp/film.mp4
           retention-days: 7

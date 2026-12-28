@@ -77,9 +77,16 @@ export async function build() {
   // ---------- reading
   app.get('/api/surface', async (q) => { const o = qs(q); return it.surface(me(q), now(o.now), num(o.since, Date.now() - 86_400_000, 1e15), num(o.offset, 0), num(o.limit, 60, 200)); });
   app.get('/api/depth', async (q) => { const o = qs(q), u = me(q); return o.key ? { items: it.depth(u, now(o.now), String(o.key), num(o.offset, 0), num(o.limit, 200, 500)) } : it.depths(u, now(o.now)); });
-  app.get('/api/items', async (q) => { const o = qs(q); return it.find(me(q), String(o.q ?? ''), { category: o.category, current: o.current, pics: o.pics === '1' || o.pics === 'all', every: o.pics === 'all', offset: num(o.offset, 0), limit: num(o.limit, 60, 500) }); });
+  app.get('/api/items', async (q) => { const o = qs(q); return it.find(me(q), String(o.q ?? ''), { category: o.category, current: o.current, pics: o.pics === '1' || o.pics === 'all', every: o.pics === 'all', ids: o.ids === '1', offset: num(o.offset, 0), limit: num(o.limit, 60, 500) }); });
   app.get('/api/items/:id', async (q) => it.detail(me(q), p(q)));
   app.get('/api/items/:id/near', async (q) => ({ items: it.near(me(q), p(q)) }));
+  /* The same change for everything that is selected. */
+  app.post('/api/items/many', async (q) => {
+    const b = body(q), list = (v: unknown) => (Array.isArray(v) ? v.map(String) : undefined), ids = list(b.ids) ?? []; if (!ids.length) throw new Bad('Nothing is selected'); if (ids.length > 50_000) throw new Bad('That is too much at once');
+    return it.updateMany(me(q), ids, { ...(b.category !== undefined && { category: b.category === null ? null : String(b.category) }), add: list(b.add), drop: list(b.drop), ...(Number.isInteger(b.priority) && { priority: b.priority }), ...(typeof b.deleted === 'boolean' && { deleted: b.deleted }), raise: b.raise === true });
+  });
+  app.post('/api/items/links', async (q) => { const u = me(q), b = body(q); return { urls: (Array.isArray(b.ids) ? b.ids.slice(0, 50_000) : []).map((x: unknown) => get<{ url: string | null }>('SELECT url FROM items WHERE id = ? AND user = ?', String(x), u)?.url).filter(Boolean) }; });
+  app.post('/api/items/many/undo', async (q) => it.undoMany(me(q), String(body(q).undo ?? '')));
   app.patch('/api/items/:id', async (q) => { const u = me(q); it.update(u, p(q), body(q)); return it.detail(u, p(q)); });
   app.post('/api/items/:id/split', async (q) => ({ books: it.split(me(q), p(q)) }));
   app.post('/api/items/:id/reread', async (q) => { const u = me(q), g = given(body(q).page), r = await it.reread(u, p(q), g, !!g && body(q).quiet === true); if (g && !r.read) it.tried(u, p(q), 'help'); return { ...r, item: it.detail(u, p(q)) }; });
