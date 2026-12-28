@@ -8,7 +8,7 @@
 :root[data-font='source'] { --se: 'Source Serif 4', Georgia, serif; --tf: .96; }
 :root[data-font='own'] { --se: Own, 'Source Serif 4', Georgia, serif; --tf: .92; }
 
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+*, ::before, ::after { box-sizing: border-box; } * { -webkit-tap-highlight-color: transparent; }
 html, body, #app { height: 100%; }
 /* It is an app, not a page: nothing zooms but pictures, and only what you read or write can be selected. */
 html, body, .screen, .veil, .sheet { touch-action: pan-x pan-y; }
@@ -84,7 +84,7 @@ h1, h2, h3, p { margin: 0; font-weight: 400; }
 
 /* navigation */
 .foot { position: absolute; inset: auto 0 0; height: calc(104px + var(--bot-safe)); padding: 0 20px calc(max(var(--bot-safe), 16px) + 4px); display: flex; align-items: flex-end; justify-content: space-between; pointer-events: none; background: var(--fade); z-index: 5; }
-.foot { gap: 10px; } .foot nav { flex: 0 1 auto; min-width: 0; display: flex; gap: 4px; padding: 4px; height: 58px; border-radius: 29px; border: 1px solid var(--line); background: var(--bar); pointer-events: auto; }
+.foot { gap: 10px; transition: transform .36s var(--ease); } [data-low] .foot:not(:has(:focus-visible)) { transform: translateY(100%); } .foot nav { flex: 0 1 auto; min-width: 0; display: flex; gap: 4px; padding: 4px; height: 58px; border-radius: 29px; border: 1px solid var(--line); background: var(--bar); pointer-events: auto; }
 .foot nav a { flex: 0 1 64px; width: 64px; min-width: 0; height: 48px; border-radius: 24px; display: flex; align-items: center; justify-content: center; color: var(--ink3); } .foot nav [aria-current] { color: var(--ink); background: var(--panel2); }
 /* What you do most, a shade quieter than a filled button. */
 .add { flex: none; width: 58px; height: 58px; border-radius: 29px; background: var(--add); color: var(--addink); display: flex; align-items: center; justify-content: center; pointer-events: auto; }
@@ -127,10 +127,10 @@ h1, h2, h3, p { margin: 0; font-weight: 400; }
 .viewer .ground { position: absolute; inset: 0; background: var(--view); transition: background-color .22s ease-out; } .viewer.bare .ground { background: #000; }
 .viewer .reel { position: absolute; inset: 0; } .viewer .reel > div { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; } .viewer .reel > div.over { overflow: visible; } .viewer .pic { position: relative; flex: none; transform-origin: 50% 50%; } .viewer .pic > * { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; } .viewer .pic > video { object-fit: contain; background: #000; }
 .viewer .go { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; } .viewer .go .play { position: static; width: 64px; height: 64px; border-radius: 32px; } .viewer .go .play::before { margin-left: 5px; border-width: 11px; border-left-width: 19px; border-right-width: 0; }
-.viewer .ctl { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 0 20px; transition: opacity .2s ease-out; } .viewer.bare .ctl { opacity: 0; pointer-events: none; } .viewer .ctl.t { top: calc(max(12px, var(--top-safe)) + 8px); } .viewer .ctl.b { bottom: calc(max(16px, var(--bot-safe)) + 4px); }
-.viewer .circ, .viewer .name, .viewer .strip { background: var(--bar); border: 1px solid var(--line); } .viewer .name { min-width: 0; height: 44px; padding: 0 10px 0 18px; border-radius: 22px; display: flex; align-items: center; gap: 6px; } .viewer .name .se { --s: 17; line-height: 22px; } .viewer .name svg { color: var(--ink3); }
-.viewer .strip { position: relative; flex: 1 1 0; min-width: 0; height: 58px; border-radius: 18px; overflow: hidden; } .viewer .strip > div { height: 100%; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; overscroll-behavior: contain; } .viewer .strip > div > div { position: relative; height: 100%; }
-.viewer .strip button { position: absolute; top: 13px; width: 30px; height: 30px; border-radius: 6px; overflow: hidden; background: var(--panel2); } .viewer .strip img { width: 100%; height: 100%; object-fit: cover; } .viewer .strip::after { content: ''; position: absolute; left: 50%; top: 50%; width: 42px; height: 42px; margin: -21px; border: 2px solid var(--ink); border-radius: 9px; pointer-events: none; }
+.viewer .ctl { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 0 20px; transition: opacity .2s ease-out; } .viewer.bare .ctl { opacity: 0; pointer-events: none; } .viewer .ctl.t { top: calc(max(12px, var(--top-safe)) + 8px); } .viewer .ctl.b { flex-direction: column; bottom: max(12px, calc(var(--bot-safe) - 14px)); } .viewer .ctl.b > * { flex: none; width: 100%; max-width: 720px; }
+.viewer .circ, .viewer .name, .viewer .strip { background: var(--bar); border: 1px solid var(--line); } .viewer .name { min-width: 0; height: 44px; padding: 0 10px 0 18px; border-radius: 22px; display: flex; align-items: center; gap: 6px; } .viewer .b .name { height: 40px; padding-right: 12px; font-size: 14px; line-height: 20px; font-weight: 500; } .fades { flex: 1 1 0; min-width: 0; padding-right: 32px; white-space: nowrap; overflow: hidden; -webkit-mask-image: linear-gradient(270deg, transparent, #000 32px); mask-image: linear-gradient(270deg, transparent, #000 32px); } .viewer .name svg { color: var(--ink3); }
+.viewer .strip { position: relative; height: 58px; border-radius: 29px; overflow: hidden; } .viewer .strip > div { height: 100%; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; overscroll-behavior: contain; } .viewer .strip > div > div { position: relative; height: 100%; }
+.viewer .strip button { position: absolute; top: 13px; width: 30px; height: 30px; border-radius: 6px; overflow: hidden; background: var(--panel2); } .viewer .strip img { width: 100%; height: 100%; object-fit: cover; } .viewer .strip::after { content: ''; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px; border: 2px solid var(--ink); border-radius: 11px; pointer-events: none; }
 .pad.top { min-height: 0; padding-bottom: 20px; } .flush { padding-bottom: calc(var(--bot-safe) + 128px); }
 
 /* depth gauge: lies over the page and never moves it */

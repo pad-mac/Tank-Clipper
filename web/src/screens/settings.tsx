@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, ask, help, kept, native, server, type Prefs } from '../api.ts';
-import { bytes, count, day, dress, dropHome, go, home, loadHome, n, oops, say, setPrefs, touch, useHome, useLoad } from '../state.ts';
+import { bytes, count, day, dropHome, go, home, loadHome, n, oops, say, setPrefs, touch, useHome, useLoad } from '../state.ts';
 import { versions } from '../news.tsx';
 import { Bar, Head, Ic, Se, Sheet, Site, Sure, Toggle, Trio } from '../ui.tsx';
 import { passkey, setSignedOut } from './door.tsx';
@@ -41,7 +41,8 @@ export function Look() {
   const file = async (f?: File) => { if (!f) return; fail(''); const d = new FormData(); d.append('file', f); try { await api('POST', '/api/font', d); await loadHome(); await setPrefs({ font: 'own' }); } catch (e) { fail((e as Error).message); } };
   return <div class="screen"><div class="pad"><Bar to="/settings" /><div class="box" style="padding:20px;height:156px;display:flex;flex-direction:column;gap:12px"><Se s={38} l={1.1} as="h1">Appearance</Se><p style="line-height:1.45;color:var(--ink2);border:0">It is undoubtedly a blunder to cite something beautiful when you are asked “what is beauty?” Größe, œuvre, 1946.</p></div>
     <div class="col" style="gap:12px"><Head a="Titles" /><div class="box">{FONTS.map(([k, l, s, f]) => <button type="button" class="line" style="justify-content:flex-start;gap:12px;height:60px" aria-pressed={p.font === k} onClick={() => void setPrefs({ font: k }).catch(oops)}><span class="tick o"><Ic n="check" s={16} w={2.4} /></span><span class="grow cut" style={`font-family:${f},serif;font-size:17px;line-height:22px`}>{l}</span><span class="k">{s}</span></button>)}<label class="line" style="justify-content:flex-start;gap:12px;height:60px;cursor:pointer"><span style="width:22px;flex:none"><Ic n="plus" /></span><b>{p.fontName ? 'Replace your font file' : 'Add a font file'}</b><input class="hide" type="file" accept=".otf,.ttf,.woff,.woff2" onChange={(e) => void file(e.currentTarget.files?.[0])} /></label></div>{err && <span class="k2">{err}</span>}</div>
-    <div class="col" style="gap:12px"><Head a="Tone" /><Trio label="Tone" v={p.tone} set={(tone) => void setPrefs({ tone }).catch(oops)} of={[['dark', 'Dark'], ['light', 'Light grey'], ['system', 'System']]} /></div></div></div>;
+    <div class="col" style="gap:12px"><Head a="Tone" /><Trio label="Tone" v={p.tone} set={(tone) => void setPrefs({ tone }).catch(oops)} of={[['dark', 'Dark'], ['light', 'Light grey'], ['system', 'System']]} /></div>
+    <div class="col" style="gap:12px"><Head a="Bottom menu" /><div class="box"><Toggle a="Hide while scrolling" b="Scrolling back up brings it back" on={!!p.tuck} set={(tuck) => void setPrefs({ tuck }).catch(oops)} /></div></div></div></div>;
 }
 
 export function Export() {

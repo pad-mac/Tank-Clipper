@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api, pic, read, warm, warmUp, type Card, type Category as Cat, type Field } from '../api.ts';
-import { category, count, current, day, go, n, oops, say, syncOffline, touch, useHome, useLoad, useStamp, useWide } from '../state.ts';
+import { category, count, current, day, go, n, oops, pin, pinned, say, syncOffline, touch, useHome, useLoad, useStamp, useWide } from '../state.ts';
 import { Ask, Bar, Book, Circ, Cover, Empty, Flow, Head, Ic, Img, Line, Masonry, Menu, Se, Sheet, Stream, Sure, Toggle, useSoft, useSpot, useWidth } from '../ui.tsx';
 import type { Icon } from '../icons.ts';
 import { Wall, Ways } from '../wall.tsx';
@@ -11,7 +11,7 @@ type Page = { items: Card[]; total: number; pictures?: number };
 function usePages(path: string) {
   const key = `${path}&limit=500`, stamp = useStamp(), [s, put] = useState<{ of: string; d: Page | null }>(() => ({ of: path, d: warm.get(key) ?? null })), [err, fail] = useState(''), end = useRef<HTMLDivElement>(null), busy = useRef(false), mine = s.of === path || warm.has(key), d = s.of === path ? s.d : (warm.get(key) as Page | undefined) ?? s.d;
   const set = (v: Page) => { warmUp(key, v); put({ of: path, d: v }); };
-  useEffect(() => { let on = true; fail(''); read<Page>(`${path}&limit=${Math.max(90, Math.min(500, mine ? d?.items.length ?? 0 : 0))}`, key).then((v) => on && set(v), (e) => on && fail(e.message)); return () => { on = false; }; }, [path, stamp]);
+  useEffect(() => { let on = true; fail(''); const old = warm.get(key) as Page | undefined; read<Page>(`${path}&limit=${Math.max(90, Math.min(500, mine ? d?.items.length ?? 0 : 0))}`, key).then((v) => { if (!on) return; const have = new Set(v.items.map((i) => i.id)); /* The server answers with 500 at most. What lies deeper stays. */ set(v.items.length >= 500 && old && old.items.length > 500 ? { ...v, items: [...v.items, ...old.items.slice(500).filter((i) => !have.has(i.id))] } : v); }, (e) => on && fail(e.message)); return () => { on = false; }; }, [path, stamp]);
   const more = async () => { if (!d || !mine || busy.current || d.items.length >= d.total) return; busy.current = true; try { const m = await api<Page>('GET', `${path}&limit=90&offset=${d.items.length}`), have = new Set(d.items.map((i) => i.id)), add = m.items.filter((i) => !have.has(i.id)); set({ items: [...d.items, ...add], total: add.length ? m.total : d.items.length, pictures: m.pictures }); } catch { set({ ...d, total: d.items.length }); } finally { busy.current = false; } };
   useEffect(() => { const el = end.current; if (!el || !d || !mine || d.items.length >= d.total) return; const o = new IntersectionObserver(([e]) => { if (e.isIntersecting) void more(); }, { root: el.closest('.screen'), rootMargin: '1600px 0px' }); o.observe(el); return () => o.disconnect(); }, [d, path, mine]);
   return { d, err, end, mine, more: () => void more() };
@@ -83,7 +83,7 @@ export function Rules({ id }: { id: string }) {
 }
 
 export function Current({ id }: { id: string }) {
-  const h = useHome(), c = current(id), [v, setV] = useView(id), [f, setF] = useState(''), img = v === 'images', [every, setEvery] = useEvery(), { d, err, end, mine, more } = usePages(`/api/items?current=${id}${picsOf(img, every)}`), ref = useSpot('u' + id, !!d), soft = useSoft(!!d, v), pics = useMemo(() => (d?.items ?? []).filter((i) => !f || f === (i.category ?? '')), [d, f]), [menu, setMenu] = useState<'' | 'menu' | 'name' | 'gone'>(''), wide = useWide(); if (!c) return <Gone />;
+  const h = useHome(), c = current(id), [v, setV] = useView(id), [f, sift] = useState(() => pinned<string>('f') ?? ''), setF = (f: string) => { pin({ f }); sift(f); }, img = v === 'images', [every, setEvery] = useEvery(), { d, err, end, mine, more } = usePages(`/api/items?current=${id}${picsOf(img, every)}`), ref = useSpot('u' + id, !!d), soft = useSoft(!!d, v), pics = useMemo(() => (d?.items ?? []).filter((i) => !f || f === (i.category ?? '')), [d, f]), [menu, setMenu] = useState<'' | 'menu' | 'name' | 'gone'>(''), wide = useWide(); if (!c) return <Gone />;
   const put = async (b: object) => { try { await api('PATCH', `/api/currents/${id}`, b); touch(); } catch (e) { oops(e); } }, groups = new Map<string, Card[]>(); for (const i of d?.items ?? []) { const k = i.category ?? ''; (groups.get(k) ?? groups.set(k, []).get(k)!).push(i); }
   const parts = [...groups].map(([k, items]) => ({ k, name: category(k)?.name ?? 'No category', type: category(k)?.type ?? '', items })).sort((a, b) => h.categories.findIndex((x) => x.id === a.k) - h.categories.findIndex((x) => x.id === b.k)), show = parts.filter((p) => !f || f === p.k);
   return <div class="screen" ref={ref}><div class={`pad${img ? ' top' : ''}`}><Bar to="/currents"><Seg v={v} set={setV} of={VIEWS} /><Circ n={c.offline ? 'check' : 'down'} label={c.offline ? 'Kept offline. Tap to stop.' : 'Keep offline'} on={() => void put({ offline: !c.offline }).then(() => { say(c.offline ? 'Only online from now on' : 'Kept on this device from now on'); setTimeout(() => void syncOffline(true), 600); })} /><Circ n="more" label="More" on={() => setMenu('menu')} /></Bar>

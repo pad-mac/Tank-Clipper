@@ -5,7 +5,7 @@ final class Clock: ObservableObject { @Published var hidden = false }
 final class MainHost: Host, UITabBarDelegate {
     let clock = Clock()
     private let places = UITabBar(), ways = ["surface", "categories", "currents", "search", "add"]
-    private var parts: [UIView] = [], at = "", shown = false
+    private var parts: [UIView] = [], at = "", shown = false, sunk = false
     override var carries: Bool { true }
     override func quiet(_ on: Bool) { clock.hidden = on }
     override func leave(_ u: URL) { UIApplication.shared.open(u) }
@@ -30,11 +30,17 @@ final class MainHost: Host, UITabBarDelegate {
         }
         for p in parts { p.alpha = 0; p.isHidden = true }
     }
-    private func touched(_ way: String) { felt(); tell("window.tankBar && tankBar('\(way)')") }
+    /// The bar of iOS 26 can be felt by itself. A tick of ours would be the second one.
+    private func touched(_ way: String) { if #available(iOS 26, *), way != "add" { } else { felt() }; tell("window.tankBar && tankBar('\(way)')") }
     func tabBar(_ bar: UITabBar, didSelect i: UITabBarItem) { touched(ways[i.tag]); if i.tag == 4 { mark() } }
     private func mark() { places.selectedItem = ways.firstIndex(of: at).flatMap { places.items?[$0] } }
-    override func bar(_ show: Bool, _ at: String) {
-        self.at = at; mark(); guard show != shown else { return }; shown = show; if show { for p in parts { p.isHidden = false } }
+    /// Below the edge of the screen while you read on. Whoever has the screen read out keeps it.
+    private func sink(_ on: Bool) {
+        guard on != sunk else { return }; sunk = on; let far = view.bounds.height - places.center.y + places.bounds.height / 2 + 12
+        UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 1, initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { for p in self.parts { p.transform = on ? CGAffineTransform(translationX: 0, y: far) : .identity } }
+    }
+    override func bar(_ show: Bool, _ at: String, _ low: Bool) {
+        self.at = at; mark(); sink(low && !UIAccessibility.isVoiceOverRunning); guard show != shown else { return }; shown = show; if show { for p in parts { p.isHidden = false } }
         UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { for p in self.parts { p.alpha = show ? 1 : 0 } } completion: { _ in if !self.shown { for p in self.parts { p.isHidden = true } } }
     }
 }

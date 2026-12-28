@@ -1,5 +1,5 @@
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { ask, barred, buzz, connect, Failed, help, native, onSignedOut, server, shared, token, type Card } from './api.ts';
 import { Door, onDoor } from './screens/door.tsx';
 import { HeldMenu } from './held.tsx';
@@ -23,14 +23,26 @@ function Side({ r, open }: { r: string; open: () => void }) {
 function useBar(show: boolean, at: string, go: (to: string) => void) {
   const over = document.getElementById('over')!, [covered, cover] = useState(over.childElementCount > 0); (window as any).tankBar = go;
   useEffect(() => { if (!barred) return; const f = () => cover(over.childElementCount > 0), o = new MutationObserver(f); o.observe(over, { childList: true }); f(); return () => { o.disconnect(); void ask('bar', { show: false }).catch(() => {}); }; }, []);
-  useEffect(() => { if (barred) void ask('bar', { show: show && !covered, at, covered }).catch(() => {}); }, [show, covered, at]);
+  useEffect(() => { told = { show: show && !covered, at, covered }; tell(); }, [show, covered, at]);
 }
+let told = {}, low = false; const tell = () => { if (barred) void ask('bar', { ...told, low }).catch(() => {}); };
+/** Slides the bottom menu out of the way, and back. */
+const tuck = (on: boolean) => { if (on === low) return; low = on; document.documentElement.toggleAttribute('data-low', on); tell(); };
+/* Reading on hides it, going back a little brings it. Only what your fingers do counts, not where the app itself scrolls to. */
+let roams = false, finger = false, was: number | null = null, run = 0;
+const roam = (on: boolean) => { roams = on; finger = false; was = null; tuck(false); };
+addEventListener('touchstart', (e) => { finger = e.touches.length === 1 && !!(e.target as HTMLElement).closest?.('.screen, .gauge'); was = null; run = 0; }, { capture: true, passive: true });
+addEventListener('wheel', () => { finger = true; }, { capture: true, passive: true });
+document.addEventListener('scroll', (e) => {
+  const el = e.target as HTMLElement; if (!roams || !el.classList?.contains('screen')) return; const far = el.scrollHeight - el.clientHeight, y = Math.min(far, Math.max(0, el.scrollTop)), by = was === null ? 0 : y - was; was = y;
+  if (y < 8) return tuck(false); if (!finger || far < 160 || !by) return; run = by > 0 === run > 0 ? run + by : by; if (run > 28 && y > 60) tuck(true); else if (run < -20) tuck(false);
+}, { capture: true, passive: true });
 /** Back to the beginning of the page: by tapping its place again, or the clock. */
 const rise = () => { const el = [...document.querySelectorAll('.screen')].at(-1); el?.scrollTo({ top: 0, behavior: el.scrollTop < 6000 ? 'smooth' : 'auto' }); return el; };
 (window as any).tankTop = () => { if (!document.getElementById('over')!.childElementCount) rise(); };
 function App() {
   const came = useRef(false), r = useRoute(), wide = useWide(), [given, setGiven] = useState<Given | null>(null), [edit, setEdit] = useState(''), [sel, setSel] = useState<Card | null>(null), [, a, b, c] = r.split('?')[0].split('/'), top = !a, find = a === 'search', cats = a === 'index' || a === 'c', curs = a === 'currents' || a === 'u', list = cats || curs;
-  onAdd((g?: Given) => setGiven(g ?? {})); onEdit(setEdit); useHome();
+  onAdd((g?: Given) => setGiven(g ?? {})); onEdit(setEdit); const tucks = !!useHome().prefs.tuck && !wide && (top || a === 'i' || (a === 'c' && !c) || a === 'u'); useLayoutEffect(() => roam(tucks), [r, tucks]);
   useEffect(() => { if (a === 'add') { const q = new URLSearchParams(r.split('?')[1] ?? ''); setGiven({ url: q.get('url') ?? undefined, text: q.get('text') ?? undefined }); came.current = true; go('/', true); } else if (came.current) came.current = false; else { setGiven(null); setEdit(''); } }, [r]);
   /* On a computer: paste or drop anything, anywhere. */
   useEffect(() => { const busy = (t: EventTarget | null) => (t as HTMLElement)?.closest?.('input, textarea, [role=dialog]'), p = (e: ClipboardEvent) => { if (busy(e.target) || document.querySelector('[role=dialog]')) return; const files = [...(e.clipboardData?.files ?? [])], text = e.clipboardData?.getData('text').trim(); if (files.length) setGiven({ files }); else if (text) setGiven({ text }); }, o = (e: DragEvent) => { if (e.dataTransfer?.types.some((t) => t === 'Files' || t === 'text/uri-list')) e.preventDefault(); }, d = (e: DragEvent) => { if (busy(e.target)) return; const files = [...(e.dataTransfer?.files ?? [])], url = e.dataTransfer?.getData('text/uri-list'); if (!files.length && !url) return; e.preventDefault(); setGiven(files.length ? { files } : { url }); }; addEventListener('paste', p); addEventListener('dragover', o); addEventListener('drop', d); return () => { removeEventListener('paste', p); removeEventListener('dragover', o); removeEventListener('drop', d); }; }, []);

@@ -40,6 +40,9 @@ export const back = (to = '/') => { if (deep > 0) { tapped = true; history.back(
 /** Swiping back shows a picture of the page that is already complete. Only then nothing fades in. */
 export let swiped = false;
 export function useRoute() { const f = () => decodeURI(location.hash.slice(1)) || '/', [r, set] = useState(f); useEffect(() => { const h = () => { const n = history.state?.n; if (n === undefined) { if (!swap) deep++; history.replaceState({ n: deep }, ''); swiped = false; } else { swiped = !tapped; deep = n; } swap = tapped = false; set(f()); }; addEventListener('hashchange', h); return () => removeEventListener('hashchange', h); }, []); return r; }
+/** Notes something about the page you are on, for when you come back to it. */
+export const pin = (p: Record<string, unknown>) => { try { history.replaceState({ ...history.state, ...p }, ''); } catch { /* too many in a short time */ } };
+export const pinned = <T,>(k: string) => history.state?.[k] as T | undefined;
 export const useWide = () => { const q = matchMedia('(min-width: 1080px)'), [w, set] = useState(q.matches); useEffect(() => { const f = () => set(q.matches); q.addEventListener('change', f); return () => q.removeEventListener('change', f); }, []); return w; };
 
 // ---------- short messages

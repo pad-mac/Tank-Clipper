@@ -163,7 +163,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
         case "forget": Vault.forget(); files.token = ""; for d in [Files.seen, Files.kept] { try? FileManager.default.removeItem(at: d) }; Files.ready(); return (true, nil)
         case "tone": let t = b["tone"] as? String, s: UIUserInterfaceStyle = t == "light" ? .light : t == "dark" ? .dark : .unspecified; wear(s); UserDefaults.standard.set(s.rawValue, forKey: "tone"); return (true, nil)
         /* Whatever covers the page is closed by itself, not by going back a page underneath it. */
-        case "bar": web.allowsBackForwardNavigationGestures = gather == nil && b["covered"] as? Bool != true; bar(b["show"] as? Bool ?? false, b["at"] as? String ?? ""); return (true, nil)
+        case "bar": web.allowsBackForwardNavigationGestures = gather == nil && b["covered"] as? Bool != true; bar(b["show"] as? Bool ?? false, b["at"] as? String ?? "", b["low"] as? Bool ?? false); return (true, nil)
         case "menu": return (unfold(b), nil)
         case "quiet": quiet(b["on"] as? Bool ?? false); return (true, nil)
         case "press": hold(b); return (true, nil)
@@ -215,7 +215,7 @@ class Host: UIViewController, WKScriptMessageHandlerWithReply, WKNavigationDeleg
     }
     /// Whether this frame brings its own navigation. The share menu has none.
     var carries: Bool { false }
-    func bar(_ show: Bool, _ at: String) { }
+    func bar(_ show: Bool, _ at: String, _ low: Bool) { }
     /// Nothing but the picture: the clock steps aside too.
     func quiet(_ on: Bool) { }
     func felt() { choice.selectionChanged(); choice.prepare() }

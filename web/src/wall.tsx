@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { buzz, pic, type Card, type Pic } from './api.ts';
 import { group, openMenu } from './held.tsx';
+import { pin, pinned } from './state.ts';
 import { had, Circ } from './ui.tsx';
 import { Viewer, type Shown } from './viewer.tsx';
 
@@ -147,10 +148,11 @@ export const Ways = ({ every, set }: { every: boolean; set: (v: boolean) => void
 }} />;
 
 export function Wall({ items, every, more }: { items: Card[]; every: boolean; more?: () => void }) {
-  const ref = useRef<HTMLDivElement>(null), wall = useRef<Pictures | null>(null), cells = useMemo(() => cellsOf(items, every), [items, every]), [shown, show] = useState('');
+  const ref = useRef<HTMLDivElement>(null), wall = useRef<Pictures | null>(null), cells = useMemo(() => cellsOf(items, every), [items, every]), [shown, show] = useState(() => pinned<string>('pic') ?? ''), again = useRef(shown), there = useRef(false); if (shown && !there.current) there.current = cells.some((c) => c.m.id === shown);
   useLayoutEffect(() => { const el = ref.current!, page = el.closest<HTMLElement>('.screen')!, w = new Pictures(el, page, page.querySelector<HTMLElement>('.pad.top'), (k) => show(w.cells[k].m.id)); wall.current = open = w; return () => { w.stop(); if (open === w) open = null; }; }, []);
   useLayoutEffect(() => wall.current!.set(cells), [cells]);
   const list = useMemo<Shown[]>(() => cells.map(({ i, m }) => ({ m, i, video: i.video && m === i.media[0] })), [cells]);
-  useEffect(() => { if (shown && !cells.length) show(''); }, [cells]);
-  return <><div ref={ref} class="wall" />{shown && <Viewer list={list} at={shown} more={more} place={(id, bring) => wall.current?.find(id, bring) ?? null} hide={(id) => wall.current?.hide(id)} close={() => show('')} />}</>;
+  useEffect(() => { if (shown && there.current && !cells.length) show(''); }, [cells]);
+  /* Opening the entry of a picture and going back leads to that picture again. */
+  return <><div ref={ref} class="wall" />{shown && there.current && <Viewer again={again.current === shown} off={(pic) => pin({ pic })} list={list} at={shown} more={more} place={(id, bring) => wall.current?.find(id, bring) ?? null} hide={(id) => wall.current?.hide(id)} close={() => { again.current = ''; pin({ pic: undefined }); show(''); }} />}</>;
 }

@@ -22,7 +22,7 @@ const { Bad } = it;
 const num = (v: unknown, or: number, max = 1e9) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? Math.min(max, Math.floor(n)) : or; };
 const now = (v: unknown) => { const n = Number(v), t = Date.now(); return Number.isFinite(n) && Math.abs(n - t) < 26 * 3_600_000 ? n : t; };
 const named = (v: unknown) => { const n = String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 80); if (!n) throw new Bad('Give it a name'); return n; };
-const PREFS: Record<string, (v: any) => boolean> = { tone: (v) => ['dark', 'light', 'system'].includes(v), font: (v) => ['selectric', 'source', 'own'].includes(v), size: (v) => typeof v === 'number' && v >= 80 && v <= 120, fontName: (v) => typeof v === 'string' && v.length < 120 };
+const PREFS: Record<string, (v: any) => boolean> = { tone: (v) => ['dark', 'light', 'system'].includes(v), font: (v) => ['selectric', 'source', 'own'].includes(v), size: (v) => typeof v === 'number' && v >= 80 && v <= 120, fontName: (v) => typeof v === 'string' && v.length < 120, tuck: (v) => typeof v === 'boolean' };
 
 /** A page that Safari or the iPhone app read, for a link this server was asked about. */
 const given = (g: any): Given | undefined => { if (!g || typeof g.html !== 'string' || !['safari', 'phone'].includes(g.how) || !URL.canParse(String(g.url)) || !/^https?:/.test(g.url)) return undefined; const s = Number(g.status); return { url: String(g.url).slice(0, 4000), html: g.html.slice(0, 4_000_000), how: g.how, ...(s >= 100 && s < 600 && { status: s }) }; };
