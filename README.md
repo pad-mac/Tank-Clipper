@@ -34,6 +34,12 @@ https://github.com/pad-mac/tank-clipper/releases/latest/download/sidestore.json
 
 Or open `Tank.ipa` from the [latest release](https://github.com/pad-mac/tank-clipper/releases/latest) with SideStore. Tank counts as two apps there, itself and its share menu. Enter your server address and password once. In the share menu, scroll the row of apps to the end, tap More and add Tank to your favourites.
 
+## Handling many at once
+
+Hold an entry and choose **Select**, or use the round check at the top of a category, a current or the search. Then tap entries, or sweep sideways over them. The bar at the bottom changes the category, currents and priority of all of them, copies their links or moves them to the trash, and every change can be undone right after.
+
+The gavel at the top of a category leads to its rules: what happens with everything that is saved there, and which fields its entries have.
+
 ## Backup
 
 Settings, **Export and restore** writes one zip with the whole database, the original files, a readable list of every entry (`readable/items.jsonl`) and a `bookmarks.html` that every browser can open. The same zip brings everything back, on this server or a new one. The export holds everything, so keep it private.
