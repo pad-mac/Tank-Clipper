@@ -6,11 +6,12 @@ on:
       only: { description: "Names of single tests, with spaces between. Empty runs all.", required: false, default: "" }
       ios: { description: "26.2 or 18.5", required: false, default: "26.2" }
       sketch: { description: "A single Swift file, base64. Draws only that and photographs it.", required: false, default: "" }
+      check: { description: "A UI test for the sketch, base64. Runs it on a film instead.", required: false, default: "" }
 permissions: { contents: read }
 jobs:
   # Tries a piece of native interface on its own, in the new and in the old look of iOS.
   sketch:
-    if: inputs.sketch != ''
+    if: inputs.sketch != '' && inputs.check == ''
     strategy: { fail-fast: false, matrix: { ios: "${{ fromJSON(format('[\"{0}\"]', inputs.ios)) }}" } }
     runs-on: macos-15-intel
     timeout-minutes: 15
@@ -26,8 +27,23 @@ jobs:
         if: always()
         with: { name: "sketch-${{ matrix.ios }}", path: shots, retention-days: 3 }
 
+  probe:
+    if: inputs.check != ''
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - env: { SKETCH: "${{ inputs.sketch }}", CHECK: "${{ inputs.check }}", IOS: "${{ inputs.ios }}", DEVELOPER_DIR: /Applications/Xcode_26.3.app }
+        run: |
+          mkdir -p a t shots; echo "$SKETCH" | base64 -D > a/app.swift; echo "$CHECK" | base64 -D > t/test.swift; D=$(xcrun simctl list devices available -j | jq -r --arg v "iOS-${IOS/./-}" '.devices | to_entries[] | select(.key | endswith($v)) | .value[] | select(.name | test("^iPhone 1[67] Pro$")) | .udid' | tail -1)
+          printf '%s\n' 'name: P' 'options: { bundleIdPrefix: app.tank.probe }' 'settings: { GENERATE_INFOPLIST_FILE: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES, SWIFT_VERSION: "5.0" }' 'targets:' '  P: { type: application, platform: iOS, deploymentTarget: "17.0", sources: [a] }' '  T: { type: bundle.ui-testing, platform: iOS, deploymentTarget: "17.0", sources: [t], dependencies: [{ target: P }], settings: { TEST_TARGET_NAME: P } }' 'schemes: { P: { build: { targets: { P: all, T: [test] } }, test: { targets: [T] } } }' > project.yml
+          (xcrun simctl boot $D; xcrun simctl bootstatus $D | tail -1) & (curl -fsSL --retry 3 -o x.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -q x.zip -d x && x/xcodegen/bin/xcodegen generate && xcodebuild build-for-testing -project P.xcodeproj -scheme P -destination "platform=iOS Simulator,id=$D" -derivedDataPath d > shots/build.log 2>&1; tail -3 shots/build.log); wait
+          (xcrun simctl io $D recordVideo --codec h264 --force shots/film.mp4 > /dev/null 2>&1 & echo $! > film.pid); xcodebuild test-without-building -project P.xcodeproj -scheme P -destination "platform=iOS Simulator,id=$D" -derivedDataPath d > shots/test.log 2>&1; kill -INT $(cat film.pid); sleep 4; grep -E "PROBE|error:|passed|failed" shots/test.log | cut -c1-300
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: probe, path: shots, retention-days: 3 }
+
   iphone:
-    if: inputs.sketch == ''
+    if: inputs.sketch == '' && inputs.check == ''
     runs-on: macos-15-intel
     timeout-minutes: 60
     env: { DEVELOPER_DIR: /Applications/Xcode_26.3.app }
